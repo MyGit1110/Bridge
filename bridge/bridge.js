@@ -56,6 +56,7 @@ function getWorld(chatId) {
       knownPeople: [], dialog: null, lastEvent: '', lastPerson: '',
       messages: [], summary: '', lastResponse: '', charLore: {}, charSummaries: {},
       lore: [], charProactive: {}, customPeople: [],
+      generalMessages: [], generalParticipants: ['Кира', 'София'], generalSpeakerIdx: 0,
     };
   }
   const st = cfg.worlds[id];
@@ -74,11 +75,18 @@ function getWorld(chatId) {
   }
   if (!st.charProactive) st.charProactive = {};
   if (!st.customPeople) st.customPeople = [];
+  if (!st.generalMessages) st.generalMessages = [];
+  if (!Array.isArray(st.generalParticipants) || !st.generalParticipants.length) st.generalParticipants = ['Кира', 'София'];
+  if (typeof st.generalSpeakerIdx !== 'number') st.generalSpeakerIdx = 0;
   return st;
 }
 
 // История разделена по собеседнику: Город, Кира, София и генератор не смешивают память.
 function getHistory(st, mode = 'city', character = '') {
+  if (mode === 'general') {
+    if (!st.generalMessages) st.generalMessages = [];
+    return st.generalMessages;
+  }
   if (mode === 'character' || mode === 'image') {
     if (!st.charMessages) st.charMessages = {};
     const key = String(character || 'generic');
@@ -89,22 +97,41 @@ function getHistory(st, mode = 'city', character = '') {
   return st.messages;
 }
 
+function cleanGeneralHistory(messages) {
+  const out = [];
+  for (const line of messages || []) {
+    const m = String(line).match(/^(Игрок|[^:]{2,60}):\s*([\s\S]*)$/);
+    if (!m) continue;
+    const clean = cleanMemoryText(m[2]);
+    if (clean) out.push(`${m[1]}: ${clean}`);
+  }
+  return out.slice(-32);
+}
+
 // Начало диалога: стираем старые сообщения из ленты и всю память персонажа/лора.
 function resetDialogueMemory(st, { scope = 'all', who = '', chatId } = {}) {
   const chatKey = String(chatId ?? cfg.lastChatId);
   cfg.feed = cfg.feed.filter(e => String(e.chatId || cfg.lastChatId) !== chatKey);
   st.messages = [];
   st.charLore = {};
-  st.lore = [];
-  st._loreMigrated = true;
   if (scope === 'all') {
+    st.lore = [];
+    st._loreMigrated = true;
     st.charMessages = {};
     st.charSummaries = {};
     st.charProactive = {};
+    st.generalMessages = [];
+    st.generalSpeakerIdx = 0;
+  } else if (scope === 'general') {
+    // Общий чат сбрасывается отдельно: личные диалоги персонажей не трогаем.
+    st.generalMessages = [];
+    st.generalSpeakerIdx = 0;
   } else {
     for (const map of [st.charMessages, st.charSummaries, st.charProactive]) {
       if (map && who) delete map[who];
     }
+    st.lore = [];
+    st._loreMigrated = true;
   }
   try { localStorage.removeItem('perchance_lore_entries'); } catch (e) {}
 }
@@ -1280,6 +1307,97 @@ async function buildCharacterResponse(st, userText, job) {
   return { text: reply, card, history, info: gen?.info || null, photo };
 }
 
+// Общий чат: собственный общий контекст (generalMessages), личные диалоги каждого перса не трогаются.
+async function buildGeneralResponse(st, userText, job) {
+  currentLoreState = st;
+  const names = Array.isArray(st.generalParticipants) && st.generalParticipants.length
+    ? st.generalParticipants : ['Кира', 'София'];
+  const cards = [];
+  for (const name of names.slice(0, 6)) {
+    try { cards.push(await getCharacter(name)); } catch (e) {}
+  }
+  if (!cards.length) return buildCharacterResponse(st, userText, { ...job, mode: 'character', character: 'Кира' });
+  const mentioned = cards.find(c => new RegExp('(?:^|[\\s@])' + escapeRe(c.name) + '\\b', 'i').test(String(userText)));
+  const speaker = mentioned || cards[Math.abs(st.generalSpeakerIdx || 0) % cards.length];
+  if (!mentioned) st.generalSpeakerIdx = (Math.abs(st.generalSpeakerIdx || 0) + 1) % cards.length;
+  const history = getHistory(st, 'general', '');
+  const isProactive = job.kind === 'proactive';
+  const cmd = normalizeCommand(userText);
+  const isImage = IMAGE_COMMANDS.has(cmd) || job.kind === 'image';
+  const shownUser = isImage
+    ? (String(userText).replace(/^\/(image|photo|img|фото|картинка)\s*/i, '').trim() || 'пришли селфи')
+    : userText;
+  const needTag = isImage || (!isProactive && PHOTO_MENTION_RE.test(userText));
+
+  const build = (strict = false) => {
+    const descLines = cards.map(c =>
+      `NOTE: In case it's useful here's a description of the **${c.name}** character: ` +
+      cleanCardText(trimRoleInstruction(c.description || c.roleInstruction), c.name));
+    const msgs = [
+      ...promptHistoryLines(history),
+      ...(isProactive ? [] : [`[[Игрок]]: ${shownUser}`]),
+    ];
+    const loreLine = loreMessageForThread();
+    const task = needTag ? imageTagTask(speaker, shownUser, { strict })
+      : `Your task is to write the next 1–2 messages in this chat as ${speaker.name} only. Stay in character, address the player and other participants naturally, do not write for the player or for other characters, and do not answer commands.`;
+    return [
+      'Below are some general notes, and then some MESSAGES between several characters. Use this context to complete the \'>>> TASK\' which is specified at the end of this instruction.',
+      '', IMPORTANT_NOTES_TEXT, '\n---\n',
+      ...descLines,
+      '\n---\n',
+      'The messages so far:', '', '<MESSAGES>', formatMessagesText([...(loreLine ? [loreLine] : []), ...msgs], speaker.name), '</MESSAGES>',
+      '', needTag ? IMAGE_MENTION_NOTE : '',
+      `Note: All story characters should speak/act for themselves only. Keep each character's actions contained within their *own* messages.`,
+      speaker.reminderMessage ? `\nREMINDER for writing ${speaker.name}'s messages: "${cleanCardText(speaker.reminderMessage, speaker.name)}"` : '',
+      '', `>>> TASK: ${task}`,
+    ].filter(Boolean).join('\n').trim();
+  };
+  const startWith = `[[${speaker.name} (using the REMINDER)]]:`;
+  const stopSequences = ['\n\n[[', '\n[['];
+  let gen = null;
+  try {
+    gen = await generateAi({ instruction: build(false), startWith, stopSequences, label: `Общий чат · ${speaker.name}` });
+  } catch (e) {
+    console.warn('General chat generation failed:', e);
+    gen = { text: '', info: null };
+  }
+  const cleanGenText = t => String(t || '')
+    .replace(new RegExp('^\\[\\[' + escapeRe(speaker.name) + '[^\\]]*\\]\\]:\\s*', 'i'), '')
+    .replace(new RegExp('^' + escapeRe(speaker.name) + ':\\s*', 'i'), '')
+    .replace(/\n\[\[[\s\S]*$/, '').trim();
+  let reply = cleanGenText(gen?.text);
+  let tag = extractImageTag(reply);
+  if (!tag && needTag) {
+    try {
+      const retry = await generateAi({ instruction: build(true), startWith, stopSequences, label: `Общий чат · ${speaker.name} (маркер)` });
+      const retryReply = cleanGenText(retry?.text);
+      tag = extractImageTag(retryReply);
+      if (tag) { reply = retryReply; gen = { ...gen, info: retry?.info || gen?.info }; }
+    } catch (e) { console.warn('General chat tag retry failed:', e); }
+  }
+  let photo = null;
+  if (tag) {
+    const result = await generatePhoto({ prompt: tag.prompt, card: speaker, caption: tag.caption || undefined });
+    reply = result.text;
+    photo = result.photo;
+    if (photo && tag.caption) photo.caption = tag.caption;
+    if (photo && tag.caption) reply = tag.caption;
+  } else if (isImage) {
+    const result = await generatePhoto({ prompt: shownUser, card: speaker, caption: reply || undefined });
+    reply = result.text;
+    photo = result.photo;
+  }
+  if (!reply && !photo) reply = `${speaker.name}: прости, мысль рассыпалась…`;
+  if (!isProactive) {
+    const cu = cleanMemoryText(shownUser);
+    if (cu) history.push('Игрок: ' + cu);
+  }
+  const cr = cleanMemoryText(reply);
+  if (cr) history.push(`${speaker.name}: ${cr}`);
+  trimHistory(history, 16000);
+  return { text: reply, card: speaker, history, info: gen?.info || null, photo };
+}
+
 async function buildResponse(st, userText, ctx) {
   const cmd = ctx.cmd;
   const exactRaw = commandText(st, ctx);
@@ -1403,8 +1521,8 @@ function deleteFeedItem(id) {
   const text = cleanMemoryText(item.text || '');
   if (text) {
     const st = getWorld(item.chatId || cfg.lastChatId);
-    for (const arr of [st.messages, ...Object.values(st.charMessages || {})]) {
-      for (let i = arr.length - 1; i >= 0; i--) {
+    for (const arr of [st.messages, st.generalMessages, ...Object.values(st.charMessages || {})]) {
+      for (let i = (arr || []).length - 1; i >= 0; i--) {
         const line = String(arr[i] || '');
         const content = cleanMemoryText(line.includes(': ') ? line.slice(line.indexOf(': ') + 2) : line);
         if (content === text) arr.splice(i, 1);
@@ -1438,7 +1556,9 @@ function applyForget(job) {
 
 function renderState() {
   const st = getWorld(cfg.lastChatId);
-  $('modeEl').textContent = st.mode === 'character' ? `💬 ${st.character || 'персонаж'}` : '🏙️ Город';
+  $('modeEl').textContent = st.mode === 'general'
+    ? `👥 Общий чат: ${(st.generalParticipants || ['Кира', 'София']).join(', ')}`
+    : st.mode === 'character' ? `💬 ${st.character || 'персонаж'}` : '🏙️ Город';
   $('sectionEl').textContent = SECTIONS[st.section]?.title || st.section;
   $('timeEl').textContent = clock(st);
   $('placeEl').textContent = st.place;
@@ -1449,6 +1569,7 @@ function renderState() {
   chips.replaceChildren();
   for (const [label, cmd] of [
     ['🏙️ Город', '/city'], ['💬 Кира', '/char Кира'], ['💬 София', '/char София'],
+    ['👥 Общий чат', '/general'],
     ['🆕 Новый диалог', '/new'], ['🔄 Обновить перса', '/refreshchar'], ['📚 Лор', '/lore'],
   ]) {
     const b = document.createElement('button');
@@ -1469,12 +1590,14 @@ function renderKeyboardPreview(buttons) {
   const el = $('keyboardPreviewEl');
   el.replaceChildren();
   const st = getWorld(cfg.lastChatId);
-  const list = buttons || (st.mode === 'character'
-    ? deriveButtons({ section: 'char', mode: 'character', text: st.lastResponse || '' })
-    : deriveButtons({
-      section: st.section, text: st.lastResponse || '',
-      state: { locations: st.openPlaces, people: st.knownPeople, place: st.place },
-    }));
+  const list = buttons || (st.mode === 'general'
+    ? deriveButtons({ section: 'char', mode: 'general', text: st.lastResponse || '' })
+    : st.mode === 'character'
+      ? deriveButtons({ section: 'char', mode: 'character', text: st.lastResponse || '' })
+      : deriveButtons({
+        section: st.section, text: st.lastResponse || '',
+        state: { locations: st.openPlaces, people: st.knownPeople, place: st.place },
+      }));
   for (const b of list) {
     const s = document.createElement('span');
     s.title = b.cmd;
@@ -1491,7 +1614,7 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
   }
   generating = true;
   const isImageJob = /18 image generator/i.test(job.character || '')
-    || (job.mode !== 'character' && (job.kind === 'image' || IMAGE_COMMANDS.has(normalizeCommand(job.text))));
+    || (job.mode !== 'character' && job.mode !== 'general' && (job.kind === 'image' || IMAGE_COMMANDS.has(normalizeCommand(job.text))));
   $('loadingEl').querySelector('span:last-child').textContent = isImageJob ? 'Фото генерируется…' : 'Ответ генерируется…';
   $('loadingEl').classList.add('show');
   try {
@@ -1504,15 +1627,15 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
     const arg = commandArg(userText);
     const isStart = job.start === true || job.kind === 'greeting'
       || job.kind === 'reset' || cmd === '/new' || cmd === '/newchat' || cmd === '/reset';
+    const scopeRaw = String(job.resetScope || arg || '').toLowerCase();
+    const scope = scopeRaw === 'general' ? 'general'
+      : scopeRaw === 'current' && mode === 'character' && job.kind !== 'greeting' && !job.start ? 'current' : 'all';
     if (isStart) {
-      resetDialogueMemory(st, {
-        scope: String(job.resetScope || arg || 'all').toLowerCase() === 'current' && mode === 'character' && job.kind !== 'greeting' && !job.start ? 'current' : 'all',
-        who: st.character || 'Кира', chatId: job.chatId,
-      });
+      resetDialogueMemory(st, { scope, who: st.character || 'Кира', chatId: job.chatId });
     }
     if (!(job.kind === 'greeting' || job.start === true)) {
       addFeed({
-        kind: 'user', tag: `${tag === 'Telegram' ? (mode === 'character' ? (job.character || 'Персонаж') : 'Telegram') : tag} · ${job.chatId}`,
+        kind: 'user', tag: `${tag === 'Telegram' ? (mode === 'general' ? 'Общий чат' : mode === 'character' ? (job.character || 'Персонаж') : 'Telegram') : tag} · ${job.chatId}`,
         text: userText, chatId: job.chatId,
         tgMessageId: !isTest ? job.placeholderId : null,
         tgUserMessageId: !isTest ? job.userMessageId : null,
@@ -1536,7 +1659,9 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
           extraButtons: (resp.card.quick || []).map(([label, cmd]) => ({ label, cmd })),
         });
       } else {
-        st.lastResponse = `🆕 Новый диалог с пустой памятью${mode === 'character' ? ` с ${who}` : ''}: старые сообщения, история, лор и сводки удалены.`;
+        st.lastResponse = scope === 'general'
+          ? '🆕 Общий чат начат с чистого контекста. Личные диалоги персонажей не тронуты.'
+          : `🆕 Новый диалог с пустой памятью${mode === 'character' ? ` с ${who}` : ''}: старые сообщения, история, лор и сводки удалены.`;
         replyTag = 'Память';
         buttons = deriveButtons({ section: mode === 'character' ? 'char' : 'main', mode, text: st.lastResponse });
       }
@@ -1580,6 +1705,15 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
         section: 'char', mode: 'character', text: st.lastResponse,
         extraButtons: [{ label: '🖼️ Ещё фото', cmd: '/image ' + (commandArg(userText) || 'селфи') }],
       });
+    } else if (mode === 'general') {
+      const resp = await buildGeneralResponse(st, userText, job);
+      st.character = resp.card.name;
+      st.lastResponse = resp.text;
+      st.section = 'char';
+      info = resp.info;
+      photo = resp.photo;
+      buttons = deriveButtons({ section: 'char', mode: 'general', text: st.lastResponse });
+      replyTag = `Общий чат · ${resp.card.name}`;
     } else if (mode === 'character') {
       const resp = await buildCharacterResponse(st, userText, job);
       st.character = resp.card.name;
@@ -1672,9 +1806,27 @@ async function testMessage(text) {
   if (!text?.trim()) return;
   const sel = $('testModeSelect')?.value || 'city';
   const [mode, character] = sel.split(':');
-  const chatId = mode === 'character' ? `local:${character}` : 'local';
-  const isImg = /18 image generator/i.test(character || '') || IMAGE_COMMANDS.has(normalizeCommand(text));
+  const chatId = mode === 'general' ? 'local:general' : mode === 'character' ? `local:${character}` : 'local';
+  const cmd = normalizeCommand(text);
+  const arg = commandArg(text);
+  if (cmd === '/general' || cmd === '/group' || cmd === '/общий') {
+    const st = getWorld(chatId);
+    st.mode = 'general';
+    if (arg.trim()) st.generalParticipants = arg.trim().split(/[,;]|\s+и\s+|\s+/).filter(Boolean).slice(0, 6);
+    st.lastResponse = `👥 Общий чат: ${st.generalParticipants.join(', ')}. Личные диалоги хранятся отдельно.`;
+    save();
+    addFeed({ kind: '', tag: 'Общий чат', text: st.lastResponse, section: 'char', chatId });
+    renderState();
+    return;
+  }
+  const isImg = /18 image generator/i.test(character || '') || IMAGE_COMMANDS.has(cmd);
   const isReset = /^\/(new|newchat|reset)\b/i.test(text.trim());
+  if (isReset && mode === 'general') {
+    await processJob({
+      chatId, text: text.trim(), mode: 'general', character: '', kind: 'reset', resetScope: 'general',
+    }, { isTest: true, tag: 'Локальный тест' });
+    return;
+  }
   await processJob({
     chatId, text: text.trim(), mode, character,
     kind: isImg ? 'image' : (isReset && mode === 'character') ? 'greeting' : 'message',
@@ -1837,6 +1989,7 @@ async function init() {
   // Очищаем накопленные команды из памяти прежних версий моста.
   for (const st of Object.values(cfg.worlds)) {
     st.messages = cleanHistory(st.messages || []);
+    st.generalMessages = cleanGeneralHistory(st.generalMessages || []);
     if (st.charMessages) for (const key of Object.keys(st.charMessages)) st.charMessages[key] = cleanHistory(st.charMessages[key] || []);
   }
   save();
@@ -1848,4 +2001,3 @@ async function init() {
 }
 
 init();
-
