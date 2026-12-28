@@ -119,7 +119,7 @@ const HELP_TEXT = [
   '',
   '<b>Разделы «Города»:</b>',
   '🗺️ /map, /go &lt;место&gt;, /where, /here',
-  '👥 /people, /info &lt;имя&gt;, /newchar &lt;имя&gt;',
+  '👥 /people, /info &lt;имя&gt;, /newchar [Имя | роль | характер] — создать нового жителя',
   '💬 /dialog, /join, /invite, /enddialog',
   '🕒 /time [+N | час | day] · 🎲 /event [номер] · 📖 /story',
   '💾 /mem, /savemem, /summary, /lore · 🔄 /menu',
@@ -430,7 +430,29 @@ function respondLocally(commandText, st) {
     }
     case '/where': return { text: `📍 Вы в «<b>${escHtml(st.place)}</b>» · ${clock()}`, section: 'map', isHtml: true };
     case '/here': return { text: `👥 В «${escHtml(st.place)}»: ${MINI_PEOPLE.slice(0, 8).join(', ')}. /dialog &lt;имя&gt; — заговорить.`, section: 'map', isHtml: true };
-    case '/people': return { text: `👥 Жители: ${MINI_PEOPLE.join(', ')}. /info &lt;имя&gt;`, section: 'people', isHtml: true };
+    case '/people': return { text: `👥 Жители: ${MINI_PEOPLE.join(', ')}${st.customPeople?.length ? ', ' + st.customPeople.map(p => p.name).join(', ') : ''}. /info <имя>, /newchar [Имя | роль | характер]`, section: 'people', isHtml: true };
+    case '/newchar': case '/newchar2': {
+      if (!Array.isArray(st.customPeople)) st.customPeople = [];
+      if (!Array.isArray(st.knownPeople)) st.knownPeople = [];
+      const parts = String(arg).split(/\s*[|—]\s*/).map(s => s.trim()).filter(Boolean);
+      let name = parts[0] || '';
+      if (!name) {
+        for (let i = 0; i < 20; i++) {
+          const c = `${pick(MINI_PEOPLE.map(n => n.split(' ')[0]))} ${pick(['Римова', 'Котова', 'Соколова', 'Власов', 'Орлов', 'Миронова', 'Белова', 'Морозов'])}`;
+          if (!st.customPeople.some(p => p.name === c)) { name = c; break; }
+        }
+        name = name || 'Новый житель';
+      }
+      const role = parts[1] || 'житель города, 25 лет';
+      const trait = parts[2] || 'любопытный, разговорчивый';
+      let person = st.customPeople.find(p => p.name.toLowerCase() === name.toLowerCase());
+      if (!person) {
+        person = { name, role, trait, meet: `${st.place} 60%, ${st.place.toLowerCase() === 'улица' ? 'кафе 20%, парк 20%' : 'улица 20%, кафе 20%'}` };
+        st.customPeople.push(person);
+      }
+      if (!st.knownPeople.includes(person.name)) st.knownPeople.push(person.name);
+      return { text: `➕ <b>Создан новый персонаж: ${escHtml(person.name)}</b>\nРоль: ${escHtml(person.role)}\nХарактер: ${escHtml(person.trait)}\nВ сцене: ${st.knownPeople.map(escHtml).join(', ')}`, section: 'people', isHtml: true };
+    }
     case '/time': {
       const a = arg.toLowerCase();
       if (/^day|день/.test(a)) st.day += 1;
@@ -481,7 +503,7 @@ export class BridgeHub {
       this._data.chats[id] = {
         mode: 'city', character: '', auto: true, lastProactive: 0,
         section: 'main', place: 'Улица', hour: 14, day: 1,
-        openPlaces: [...MINI_LOCATIONS], knownPeople: [], dialog: null,
+        openPlaces: [...MINI_LOCATIONS], knownPeople: [], customPeople: [], dialog: null,
         history: [], lastResponse: '', buttonsRegistry: [], pendingMessageId: null, lastUpdate: Date.now(),
         lastActivity: Date.now(), lastSpeaker: 'ai', promptLog: {}, promptSeq: 0,
         botMessageIds: [], recentUserMessageIds: [], lastUserMessageId: null,
@@ -494,6 +516,7 @@ export class BridgeHub {
     if (!st.promptLog) st.promptLog = {};
     if (!Array.isArray(st.botMessageIds)) st.botMessageIds = [];
     if (!Array.isArray(st.recentUserMessageIds)) st.recentUserMessageIds = [];
+    if (!Array.isArray(st.customPeople)) st.customPeople = [];
     if (!st.messageMemory) st.messageMemory = {};
     if (!st.userMessageMemory) st.userMessageMemory = {};
     if (!st.sofiaProactive) st.sofiaProactive = { aiCountSinceLast: 0, threshold: 12, countTotal: 0, lastType: null };
@@ -1153,3 +1176,4 @@ export default {
     return jsonResponse(request, { ok: false, error: 'not found' }, 404);
   },
 };
+
