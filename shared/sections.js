@@ -150,7 +150,7 @@ export const HELP_TEXT = [
   '📖 /story [направление] — режиссёр сюжета',
   '💾 /mem, /savemem, /summary, /lore — память',
   '🖼️ /image, /face — изображения',
-  '👥 /general [Имя1, Имя2] — общий чат персонажей (личные диалоги хранятся отдельно)',
+  '👥 /general [Имя1, Имя2] — общий чат; /genadd, /genremove, /genactive, /genpassive — состав и активные/пассивные',
   '🎬 /scenario [текст|auto] — отдельный сценарный режим: сценарий → участники → ответ / запуск / все ответят',
   '🔄 /menu — главное меню',
   '',
@@ -160,6 +160,10 @@ export const HELP_TEXT = [
 const COMMAND_SECTION = {
   '/city': 'main', '/char': 'char', '/who': 'char', '/auto': 'char', '/proactive': 'char',
   '/general': 'char', '/group': 'char', '/общий': 'char',
+  '/genadd': 'char', '/generaladd': 'char', '/добавить': 'char',
+  '/genremove': 'char', '/gendel': 'char', '/убрать': 'char',
+  '/genactive': 'char', '/genon': 'char', '/активен': 'char',
+  '/genpassive': 'char', '/genoff': 'char', '/пассивен': 'char',
   '/scenario': 'scenario', '/сценарий': 'scenario', '/scene': 'scenario',
   '/scenadd': 'scenario', '/scenstart': 'scenario', '/scenrun': 'scenario',
   '/scenreply': 'scenario', '/scenmulti': 'scenario', '/scenreset': 'scenario',
@@ -283,12 +287,19 @@ export function deriveButtons({ section = 'main', text = '', state = {}, extraBu
     return dedupeButtons(buttons).slice(0, 10);
   }
   if (mode === 'general') {
+    const participants = Array.isArray(state.generalParticipants) ? state.generalParticipants : [];
+    const active = Array.isArray(state.generalActive) ? state.generalActive : participants;
+    const candidates = (Array.isArray(state.generalCandidates) ? state.generalCandidates : [])
+      .filter(n => !participants.includes(n));
     const buttons = [
-      ...(extraButtons || []).slice(0, 4),
-      { label: '🖼️ Фото', cmd: '/image ' + (commandArg(text).slice(0, 60) || 'селфи') },
       { label: '👥 Участники', cmd: '/general' },
+      ...participants.slice(0, 4).map(n => ({
+        label: (active.includes(n) ? '🗣 ' : '👀 ') + n,
+        cmd: (active.includes(n) ? '/genpassive ' : '/genactive ') + n,
+      })),
+      ...candidates.slice(0, 1).map(n => ({ label: '➕ ' + n, cmd: '/genadd ' + n })),
+      { label: '🖼️ Фото', cmd: '/image ' + (/^[👥➕👀🗣]/.test(String(text || '').trim()) ? 'селфи' : commandArg(text).split('\n')[0].slice(0, 40) || 'селфи') },
       { label: '💬 Личный чат', cmd: '/char' },
-      { label: '🆕 С начала', cmd: '/new' },
       { label: '🏙️ К Городу', cmd: '/city' },
       { label: '🔄 Меню', cmd: '/menu' },
     ];
@@ -297,7 +308,7 @@ export function deriveButtons({ section = 'main', text = '', state = {}, extraBu
   if (mode === 'character') {
     const buttons = [
       ...(extraButtons || []).slice(0, 5),
-      { label: '🖼️ Фото', cmd: '/image ' + (commandArg(text).slice(0, 60) || 'селфи') },
+      { label: '🖼️ Фото', cmd: '/image ' + (commandArg(text).split('\n')[0].slice(0, 40) || 'селфи') },
       { label: '⏭️ Ход перса', cmd: '/proactive' },
       { label: '🆕 С начала', cmd: '/new' },
       { label: '👥 Общий чат', cmd: '/general' },
