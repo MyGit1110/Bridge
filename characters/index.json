@@ -1,0 +1,14 @@
+[
+ {
+  "id": "kira",
+  "name": "Кира",
+  "file": "src/characters/kira.json",
+  "section": "char"
+ },
+ {
+  "id": "sofia",
+  "name": "София",
+  "file": "src/characters/sofia.json",
+  "section": "char"
+ }
+]
