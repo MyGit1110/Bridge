@@ -22,6 +22,7 @@ export const SECTIONS = {
   char: {
     title: '💬 Персонаж',
     quick: [
+      { label: '🆕 С начала', cmd: '/new' },
       { label: '⏭️ Ход перса', cmd: '/proactive' },
       { label: '👤 Сменить перса', cmd: '/char' },
       { label: '🏙️ К Городу', cmd: '/city' },
@@ -230,6 +231,7 @@ export function deriveButtons({ section = 'main', text = '', state = {}, extraBu
       ...(extraButtons || []).slice(0, 5),
       { label: '🖼️ Фото', cmd: '/image ' + (commandArg(text).slice(0, 60) || 'селфи') },
       { label: '⏭️ Ход перса', cmd: '/proactive' },
+      { label: '🆕 С начала', cmd: '/new' },
       { label: '👤 Сменить перса', cmd: '/char' },
       { label: '🏙️ К Городу', cmd: '/city' },
     ];
