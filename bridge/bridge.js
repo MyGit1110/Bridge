@@ -56,7 +56,7 @@ function getWorld(chatId) {
       knownPeople: [], dialog: null, lastEvent: '', lastPerson: '',
       messages: [], summary: '', lastResponse: '', charLore: {}, charSummaries: {},
       lore: [], charProactive: {}, customPeople: [],
-      generalMessages: [], generalParticipants: ['Кира', 'София'], generalSpeakerIdx: 0,
+      generalMessages: [], generalParticipants: ['Кира', 'София'], generalActive: ['Кира', 'София'], generalSpeakerIdx: 0,
       scenario: { text: '', participants: [], activeIdx: 0, stage: 'scenario', messages: [] },
     };
   }
@@ -77,13 +77,159 @@ function getWorld(chatId) {
   if (!st.charProactive) st.charProactive = {};
   if (!st.customPeople) st.customPeople = [];
   if (!st.generalMessages) st.generalMessages = [];
-  if (!Array.isArray(st.generalParticipants) || !st.generalParticipants.length) st.generalParticipants = ['Кира', 'София'];
+  generalNormalize(st);
   if (typeof st.generalSpeakerIdx !== 'number') st.generalSpeakerIdx = 0;
   if (!st.scenario || typeof st.scenario !== 'object') st.scenario = { text: '', participants: [], activeIdx: 0, stage: 'scenario', messages: [] };
   if (!Array.isArray(st.scenario.participants)) st.scenario.participants = [];
   if (!Array.isArray(st.scenario.messages)) st.scenario.messages = [];
   if (typeof st.scenario.activeIdx !== 'number') st.scenario.activeIdx = 0;
   return st;
+}
+
+// --- Общий чат: состав, активные / пассивные участники ---
+const GENERAL_CMDS = new Set([
+  '/general', '/group', '/общий',
+  '/genadd', '/generaladd', '/добавить',
+  '/genremove', '/gendel', '/убрать',
+  '/genactive', '/genon', '/активен',
+  '/genpassive', '/genoff', '/пассивен',
+]);
+function generalNormalize(st) {
+  if (!Array.isArray(st.generalParticipants) || !st.generalParticipants.length) st.generalParticipants = ['Кира', 'София'];
+  const uniq = [];
+  for (const n of st.generalParticipants) {
+    const name = String(n || '').trim();
+    if (name && !uniq.some(x => x.toLowerCase() === name.toLowerCase())) uniq.push(name);
+  }
+  st.generalParticipants = uniq.slice(0, 8);
+  const valid = (Array.isArray(st.generalActive) ? st.generalActive : [])
+    .map(n => st.generalParticipants.find(p => p.toLowerCase() === String(n).toLowerCase()))
+    .filter(Boolean);
+  st.generalActive = valid.length ? valid : st.generalParticipants.slice(0, Math.min(2, st.generalParticipants.length));
+  return st;
+}
+function generalActiveNames(st) { return generalNormalize(st).generalActive; }
+function generalPassiveNames(st) {
+  generalNormalize(st);
+  return st.generalParticipants.filter(n => !st.generalActive.some(a => a.toLowerCase() === n.toLowerCase()));
+}
+function generalCandidates(st, limit = 6) {
+  const out = [];
+  const pool = ['Кира', 'София', ...(st.customPeople || []).map(p => typeof p === 'string' ? p : p?.name),
+    ...(st.knownPeople || []).filter(x => typeof x === 'string')];
+  for (const n of pool) {
+    if (!n || out.some(x => x.toLowerCase() === String(n).toLowerCase())) continue;
+    if (!st.generalParticipants.some(p => p.toLowerCase() === String(n).toLowerCase())) out.push(String(n));
+  }
+  return out.slice(0, limit);
+}
+function generalButtonState(st) {
+  generalNormalize(st);
+  return {
+    generalParticipants: st.generalParticipants,
+    generalActive: st.generalActive,
+    generalCandidates: generalCandidates(st),
+  };
+}
+function generalRosterText(st) {
+  generalNormalize(st);
+  const active = st.generalActive, passive = generalPassiveNames(st);
+  return [
+    '👥 Общий чат · участники',
+    `🗣 Активные (отвечают и знают общий контекст): ${active.join(', ')}`,
+    passive.length
+      ? `👀 Пассивные (присутствуют, молчат, знают только сказанное вслух): ${passive.join(', ')}`
+      : '👀 Пассивных пока нет — добавьте ещё участника или нажмите «👀» у имени.',
+    '',
+    'Как писать: просто отправьте сообщение — отвечает активный участник по очереди; @Имя — обратиться лично (пассивный станет активным).',
+    'Команды: /genadd Имя — добавить, /genremove Имя — убрать, /genactive Имя / /genpassive Имя — сменить роль, /new — очистить историю, /char Имя — личный чат.',
+    'Кнопки: 🗣/👀 у имени переключает роль, ➕ добавляет кандидата.',
+  ].join('\n');
+}
+function generalApplyCommand(st, cmd, arg) {
+  generalNormalize(st);
+  const names = String(arg || '').trim().split(/[,;\n]|\s+и\s+/i)
+    .map(s => s.replace(/^@/, '').trim()).filter(Boolean);
+  const find = q => st.generalParticipants.find(p => p.toLowerCase() === q.toLowerCase())
+    || allPeople(st).map(p => typeof p === 'string' ? p : p?.name)
+      .find(p => p && p.toLowerCase() === q.toLowerCase());
+  let notice = '';
+  if (cmd === '/general' || cmd === '/group' || cmd === '/общий') {
+    st.mode = 'general';
+    if (names.length) {
+      const list = [];
+      for (const n of names.slice(0, 8)) {
+        const real = String(find(n) || n);
+        if (!list.some(x => x.toLowerCase() === real.toLowerCase())) list.push(real);
+      }
+      st.generalParticipants = list;
+      st.generalActive = list.slice(0, Math.min(2, list.length));
+      st.generalSpeakerIdx = 0;
+      notice = `Состав обновлён: ${list.join(', ')}.`;
+    }
+  } else if (['/genadd', '/generaladd', '/добавить'].includes(cmd)) {
+    if (!names.length) return 'Укажите имя: /genadd Имя (или нажмите кнопку ➕).';
+    const added = [];
+    for (const n of names) {
+      if (st.generalParticipants.length >= 8) break;
+      const real = String(find(n) || n);
+      if (!st.generalParticipants.some(p => p.toLowerCase() === real.toLowerCase())) {
+        st.generalParticipants.push(real);
+        st.generalActive.push(real);
+        added.push(real);
+      }
+    }
+    notice = added.length ? `➕ Добавлено (активные): ${added.join(', ')}.` : 'Этот участник уже в чате.';
+  } else if (['/genremove', '/gendel', '/убрать'].includes(cmd)) {
+    if (!names.length) return 'Укажите имя: /genremove Имя.';
+    const removed = [];
+    for (const n of names) {
+      const real = st.generalParticipants.find(p => p.toLowerCase() === n.toLowerCase());
+      if (!real) continue;
+      if (st.generalParticipants.length <= 1) break;
+      st.generalParticipants = st.generalParticipants.filter(p => p !== real);
+      st.generalActive = st.generalActive.filter(p => p !== real);
+      removed.push(real);
+    }
+    generalNormalize(st);
+    notice = removed.length ? `➖ Убрано: ${removed.join(', ')}.` : 'Имя не найдено в участниках.';
+  } else if (['/genactive', '/genon', '/активен'].includes(cmd)) {
+    const moved = [];
+    for (const n of names) {
+      const real = st.generalParticipants.find(p => p.toLowerCase() === n.toLowerCase());
+      if (real && !st.generalActive.some(a => a.toLowerCase() === real.toLowerCase())) {
+        st.generalActive.push(real); moved.push(real);
+      }
+    }
+    notice = moved.length ? `🗣 Активные: ${moved.join(', ')}.` : 'Все указанные уже активны.';
+  } else if (['/genpassive', '/genoff', '/пассивен'].includes(cmd)) {
+    const moved = [];
+    for (const n of names) {
+      const real = st.generalParticipants.find(p => p.toLowerCase() === n.toLowerCase());
+      if (!real) continue;
+      if (st.generalActive.length <= 1) break;
+      if (st.generalActive.some(a => a.toLowerCase() === real.toLowerCase())) {
+        st.generalActive = st.generalActive.filter(a => a.toLowerCase() !== real.toLowerCase());
+        moved.push(real);
+      }
+    }
+    notice = moved.length ? `👀 Пассивные: ${moved.join(', ')}.` : 'Нельзя сделать пассивным единственного активного участника.';
+  }
+  st.lastResponse = [notice, generalRosterText(st)].filter(Boolean).join('\n');
+  return st.lastResponse;
+}
+function visibleGeneralHistory(history, speakerName, participants) {
+  const known = new Set(participants.map(n => n.toLowerCase()));
+  return (history || []).filter(line => {
+    const m = String(line).match(/^(.+?):\s*([\s\S]*)$/);
+    if (!m) return true;
+    const body = m[2];
+    const at = body.match(/@([A-Za-zА-Яа-яЁё][\wА-Яа-яЁё-]*)/);
+    const direct = body.match(/^([A-Za-zА-Яа-яЁё][\wА-Яа-яЁё-]*)\s*[,:]/);
+    const target = (at?.[1] || direct?.[1] || '').toLowerCase();
+    if (!target || !known.has(target)) return true;
+    return target === speakerName.toLowerCase();
+  });
 }
 
 // История разделена по собеседнику: Город, Кира, София и генератор не смешивают память.
@@ -1338,17 +1484,30 @@ function cityContextForGeneral(st) {
 }
 async function buildGeneralResponse(st, userText, job) {
   currentLoreState = st;
-  const names = Array.isArray(st.generalParticipants) && st.generalParticipants.length
-    ? st.generalParticipants : ['Кира', 'София'];
+  generalNormalize(st);
+  const names = st.generalParticipants;
+  let active = st.generalActive.slice();
+  let passive = generalPassiveNames(st);
   const cards = [];
-  for (const name of names.slice(0, 6)) {
+  for (const name of names.slice(0, 8)) {
     try { cards.push(await getCharacter(name)); } catch (e) {}
   }
   if (!cards.length) return buildCharacterResponse(st, userText, { ...job, mode: 'character', character: 'Кира' });
-  const mentioned = cards.find(c => new RegExp('(?:^|[\\s@])' + escapeRe(c.name) + '\\b', 'i').test(String(userText)));
-  const speaker = mentioned || cards[Math.abs(st.generalSpeakerIdx || 0) % cards.length];
-  if (!mentioned) st.generalSpeakerIdx = (Math.abs(st.generalSpeakerIdx || 0) + 1) % cards.length;
-  const history = getHistory(st, 'general', '');
+  const mentioned = cards.find(c => new RegExp('(?:^|[\\s@])' + escapeRe(c.name) + '(?![\\p{L}\\d_])', 'iu').test(String(userText)));
+  let promoted = '';
+  if (mentioned && passive.some(n => n.toLowerCase() === mentioned.name.toLowerCase())) {
+    st.generalActive.push(mentioned.name);
+    active = st.generalActive.slice();
+    passive = generalPassiveNames(st);
+    promoted = mentioned.name;
+  }
+  const activeCards = active.map(n => cards.find(c => c.name.toLowerCase() === n.toLowerCase())).filter(Boolean);
+  if (!activeCards.length) { st.generalActive = [cards[0].name]; active = st.generalActive.slice(); activeCards.push(cards[0]); }
+  const idx = Math.abs(st.generalSpeakerIdx || 0) % activeCards.length;
+  const speaker = mentioned || activeCards[idx];
+  if (!mentioned) st.generalSpeakerIdx = (idx + 1) % activeCards.length;
+  const rawHistory = getHistory(st, 'general', '');
+  const history = visibleGeneralHistory(rawHistory, speaker.name, names);
   const isProactive = job.kind === 'proactive';
   const cmd = normalizeCommand(userText);
   const isImage = IMAGE_COMMANDS.has(cmd) || job.kind === 'image';
@@ -1360,7 +1519,7 @@ async function buildGeneralResponse(st, userText, job) {
   const build = (strict = false) => {
     const descLines = cards.map(c =>
       `NOTE: In case it's useful here's a description of the **${c.name}** character: ` +
-      cleanCardText(trimRoleInstruction(c.description || c.roleInstruction), c.name));
+      cleanCardText(trimRoleInstruction(c.description || c.roleInstruction), c.name).slice(0, 1000));
     const msgs = [
       ...promptHistoryLines(history),
       ...(isProactive ? [] : [`[[Игрок]]: ${shownUser}`]),
@@ -1368,8 +1527,10 @@ async function buildGeneralResponse(st, userText, job) {
     const loreLine = loreMessageForThread();
     const cityContext = cityContextForGeneral(st);
     const cityBlock = cityContext ? `<CITY CONTEXT> (текущая ситуация в городе — используй, если уместно; не выдумывай новых фактов и не меняй место/время)\n${cityContext}\n</CITY CONTEXT>` : '';
+    const rosterBlock = `<PARTICIPANTS>\n🗣 Активные (участвуют в разговоре, знают общий контекст): ${active.join(', ')}\n${passive.length ? '👀 Пассивные (присутствуют в сцене, но молчат и не осведомлены о том, что не было сказано вслух): ' + passive.join(', ') : ''}\n</PARTICIPANTS>`;
     const task = needTag ? imageTagTask(speaker, shownUser, { strict })
       : `Your task is to write the next 1–2 messages in this chat as ${speaker.name} only. Stay in character, address the player and other participants naturally, do not write for the player or for other characters, and do not answer commands. Use <CITY CONTEXT> as the current place, time and recent city events when relevant, without inventing new city facts. If neither the chat history, the city context nor the player's message gives enough context to reply, ask the player briefly for context (what's happening / what to talk about) in character instead of making things up.`
+        + ' Only active participants speak. Never write lines, thoughts or actions for passive participants or the player. You only know what was said aloud in your presence, what is in <MESSAGES> and <CITY CONTEXT>; passive participants know even less — do not assume they heard private asides or messages addressed to someone else.'
         + (!isProactive && !history.length ? ' This is the start of the general chat: greet briefly and ask the player for context, or open naturally from <CITY CONTEXT> (place, time, recent events).' : '');
     return [
       'Below are some general notes, and then some MESSAGES between several characters. Use this context to complete the \'>>> TASK\' which is specified at the end of this instruction.',
@@ -1377,6 +1538,7 @@ async function buildGeneralResponse(st, userText, job) {
       ...descLines,
       '\n---\n',
       cityBlock,
+      rosterBlock,
       'The messages so far:', '', '<MESSAGES>', formatMessagesText([...(loreLine ? [loreLine] : []), ...msgs], speaker.name), '</MESSAGES>',
       '', needTag ? IMAGE_MENTION_NOTE : '',
       `Note: All story characters should speak/act for themselves only. Keep each character's actions contained within their *own* messages.`,
@@ -1422,12 +1584,12 @@ async function buildGeneralResponse(st, userText, job) {
   if (!reply && !photo) reply = `${speaker.name}: прости, мысль рассыпалась…`;
   if (!isProactive) {
     const cu = cleanMemoryText(shownUser);
-    if (cu) history.push('Игрок: ' + cu);
+    if (cu) rawHistory.push('Игрок: ' + cu);
   }
   const cr = cleanMemoryText(reply);
-  if (cr) history.push(`${speaker.name}: ${cr}`);
-  trimHistory(history, 16000);
-  return { text: reply, card: speaker, history, info: gen?.info || null, photo };
+  if (cr) rawHistory.push(`${speaker.name}: ${cr}`);
+  trimHistory(rawHistory, 16000);
+  return { text: reply, card: speaker, history, info: gen?.info || null, photo, promoted };
 }
 
 // --- Отдельный сценарный режим: сценарий → участники → ходы сценария / реплики персов ---
@@ -1535,7 +1697,7 @@ async function buildScenarioReplies(st, userText, job) {
   const shownUser = cleanMemoryText(isCmd ? '' : userText);
   const names = sc.participants.length ? sc.participants : ['Кира'];
   const needTag = PHOTO_MENTION_RE.test(String(userText || '')) || job?.kind === 'image';
-  const mention = names.find(n => new RegExp('(?:^|[\\s@])' + escapeRe(n) + '\\b', 'i').test(String(userText || '')));
+  const mention = names.find(n => new RegExp('(?:^|[\\s@])' + escapeRe(n) + '(?![\\p{L}\\d_])', 'iu').test(String(userText || '')));
   const start = mention ? names.indexOf(mention) : Math.abs(sc.activeIdx || 0) % names.length;
   const order = isMulti ? names.map((_, i) => names[(start + i) % names.length]) : [names[start]];
   if (shownUser) pushScenario(sc, 'Игрок', shownUser);
@@ -1746,7 +1908,7 @@ function applyForget(job) {
 function renderState() {
   const st = getWorld(cfg.lastChatId);
   $('modeEl').textContent = st.mode === 'general'
-    ? `👥 Общий чат: ${(st.generalParticipants || ['Кира', 'София']).join(', ')}`
+    ? `👥 Общий чат: 🗣 ${generalActiveNames(st).join(', ')}${generalPassiveNames(st).length ? ' · 👀 ' + generalPassiveNames(st).join(', ') : ''}`
     : st.mode === 'scenario' ? `🎬 Сценарий · ${(() => { const sc = scenarioState(st); return sc.stage === 'running' ? (sc.participants[sc.activeIdx % Math.max(1, sc.participants.length)] || sc.participants.join(', ')) : sc.stage; })()}`
     : st.mode === 'character' ? `💬 ${st.character || 'персонаж'}` : '🏙️ Город';
   $('sectionEl').textContent = SECTIONS[st.section]?.title || st.section;
@@ -1782,7 +1944,7 @@ function renderKeyboardPreview(buttons) {
   el.replaceChildren();
   const st = getWorld(cfg.lastChatId);
   const list = buttons || (st.mode === 'general'
-    ? deriveButtons({ section: 'char', mode: 'general', text: st.lastResponse || '' })
+    ? deriveButtons({ section: 'char', mode: 'general', text: st.lastResponse || '', state: generalButtonState(st) })
     : st.mode === 'scenario'
       ? deriveButtons({
         section: 'scenario', mode: 'scenario', text: st.lastResponse || '',
@@ -1964,15 +2126,22 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
         state: { stage: sc.stage, participants: sc.participants, candidates: scenarioCandidateChars(st) },
       });
     } else if (mode === 'general') {
-      const resp = await buildGeneralResponse(st, userText, job);
-      st.character = resp.card.name;
-      st.lastResponse = resp.text;
+      let resp = null;
+      if (GENERAL_CMDS.has(cmd)) {
+        st.lastResponse = generalApplyCommand(st, cmd, arg);
+        replyTag = 'Общий чат · участники';
+      } else {
+        resp = await buildGeneralResponse(st, userText, job);
+        st.character = resp.card.name;
+        st.lastResponse = resp.text;
+        replyTag = `Общий чат · ${resp.card.name}`;
+        sender = resp.card.name;
+        senderLabel = `👥 Общий чат · ${resp.card.name}` + (resp.promoted ? ' ✨ активен' : '');
+        info = resp.info;
+        photo = resp.photo;
+      }
       st.section = 'char';
-      info = resp.info;
-      photo = resp.photo;
-      buttons = deriveButtons({ section: 'char', mode: 'general', text: st.lastResponse });
-      replyTag = `Общий чат · ${resp.card.name}`;
-      sender = resp.card.name;
+      buttons = deriveButtons({ section: 'char', mode: 'general', text: st.lastResponse, state: generalButtonState(st) });
     } else if (mode === 'character') {
       const resp = await buildCharacterResponse(st, userText, job);
       st.character = resp.card.name;
@@ -2025,6 +2194,7 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
         state: {
           place: st.place, hour: st.hour, day: st.day,
           openPlaces: st.openPlaces, knownPeople: st.knownPeople, dialog: st.dialog,
+          generalParticipants: st.generalParticipants, generalActive: generalActiveNames(st),
         },
       };
       if (info?.instruction) {
@@ -2053,6 +2223,7 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
     }
     renderState();
     renderKeyboardPreview(buttons);
+    save();
   } finally {
     generating = false;
     $('loadingEl').classList.remove('show');
@@ -2153,13 +2324,13 @@ async function testMessage(text) {
   const cmd = normalizeCommand(text);
   const arg = commandArg(text);
   if (mode === 'scenario') return testScenarioMessage(text, cmd, arg, chatId);
-  if (cmd === '/general' || cmd === '/group' || cmd === '/общий') {
+  if (GENERAL_CMDS.has(cmd)) {
     const st = getWorld(chatId);
-    st.mode = 'general';
-    if (arg.trim()) st.generalParticipants = arg.trim().split(/[,;]|\s+и\s+|\s+/).filter(Boolean).slice(0, 6);
-    st.lastResponse = `👥 Общий чат: ${st.generalParticipants.join(', ')}. Личные диалоги хранятся отдельно.`;
+    st.lastResponse = generalApplyCommand(st, cmd, arg);
     save();
-    addFeed({ kind: '', tag: 'Общий чат', text: st.lastResponse, section: 'char', chatId });
+    const buttons = deriveButtons({ section: 'char', mode: 'general', text: st.lastResponse, state: generalButtonState(st) });
+    addFeed({ kind: '', tag: 'Общий чат', text: st.lastResponse, section: 'char', buttons, chatId });
+    renderKeyboardPreview(buttons);
     renderState();
     return;
   }
