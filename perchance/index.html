@@ -1,0 +1,176 @@
+<style>
+  :root { color-scheme: dark; }
+  body { margin:0; text-align:left; background:#0c0f18; color:#e8eaf0; font:14px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  * { box-sizing:border-box; }
+  .wrap { max-width:1180px; margin:0 auto; padding:14px; }
+  .top { display:flex; align-items:center; gap:10px; flex-wrap:wrap; padding:10px 14px; background:#10131a; border:1px solid #2c3650; border-radius:12px; margin-bottom:12px; }
+  .top h1 { font-size:17px; margin:0; flex:1; }
+  .top a { color:#9fb4ff; text-decoration:none; font-size:12px; }
+  .top a:hover { text-decoration:underline; }
+  .badge { display:inline-flex; align-items:center; gap:6px; font-size:12px; padding:4px 10px; border-radius:999px; background:#26314d; white-space:nowrap; }
+  .badge i { width:7px; height:7px; border-radius:50%; background:#8a95b5; display:inline-block; }
+  .badge.ok i { background:#43d17b; box-shadow:0 0 8px #43d17b; }
+  .badge.err i { background:#ff6b6b; box-shadow:0 0 8px #ff6b6b; }
+  .badge.busy i { background:#ffd97a; animation:blink 1s infinite; }
+  @keyframes blink { 50% { opacity:.2; } }
+  .card { background:#10131a; border:1px solid #2c3650; border-radius:12px; padding:12px 14px; margin-bottom:12px; }
+  .card h2 { font-size:14px; margin:0 0 10px; color:#e8eaf0; display:flex; align-items:center; gap:7px; }
+  .grid { display:grid; grid-template-columns:1.35fr 1fr; gap:12px; align-items:start; }
+  .grid > * { min-width:0; }
+  label { display:block; font-size:12px; color:#9aa6cc; margin-bottom:4px; }
+  input[type=text], input[type=password], textarea {
+    width:100%; background:#0e1220; color:#e8eaf0; border:1px solid #354063;
+    border-radius:9px; padding:8px 10px; font:inherit; outline:none;
+  }
+  input:focus, textarea:focus { border-color:#3b6cff; }
+  .row { display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end; }
+  .row > div { flex:1 1 220px; }
+  button { background:#3b6cff; color:#fff; border:0; border-radius:9px; padding:8px 12px; font:inherit; cursor:pointer; white-space:nowrap; }
+  button.ghost { background:#26314d; color:#e8eaf0; border:1px solid #354063; }
+  button:disabled { opacity:.45; cursor:default; }
+  .hint { font-size:11.5px; color:#9aa6cc; margin-top:8px; }
+  .hint a { color:#9fb4ff; }
+  .feed { height:440px; overflow-y:auto; display:flex; flex-direction:column; gap:8px; padding:4px 2px; min-width:0; }
+  .msg { background:#1d2438; border:1px solid #2e3a5e; border-radius:10px; padding:7px 10px; max-width:94%; white-space:pre-wrap; word-wrap:break-word; min-width:0; }
+  .msg.user { background:#23406e; border-color:#2c3650; margin-left:auto; }
+  .msg.sys { background:transparent; border:1px dashed #3a466e; color:#a9b4d6; font-size:12px; }
+  .msg .meta { font-size:10.5px; color:#9aa6cc; margin-bottom:3px; display:flex; gap:8px; }
+  .kb { display:flex; flex-wrap:wrap; gap:5px; margin-top:7px; }
+  .kb span { display:inline-block; background:#26314d; border:1px solid #3a466e; border-radius:8px; padding:3px 8px; font-size:11.5px; color:#dbe3ff; max-width:100%; word-break:break-word; }
+  .testbar { display:flex; gap:8px; margin-top:10px; }
+  .testbar textarea { min-height:42px; max-height:120px; resize:vertical; }
+  .kv { display:grid; grid-template-columns:auto 1fr; gap:4px 10px; font-size:12.5px; }
+  .kv b { color:#9aa6cc; font-weight:500; }
+  .chips { display:flex; flex-wrap:wrap; gap:5px; margin-top:8px; }
+  .chips button { background:#26314d; border:1px solid #354063; padding:4px 8px; font-size:11.5px; border-radius:8px; }
+  .chips button:hover { background:#31406b; }
+  .loading { display:none; align-items:center; gap:8px; color:#ffd97a; font-size:12px; padding:6px 2px; }
+  .loading.show { display:flex; }
+  .spin { width:12px; height:12px; border:2px solid #ffd97a; border-top-color:transparent; border-radius:50%; animation:sp .7s linear infinite; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+  .showPromptBtn { background:#26314d; color:#b9c8ff; border:1px solid #3a466e; border-radius:6px; padding:2px 7px; font-size:10.5px; cursor:pointer; }
+  .showPromptBtn:hover { background:#334371; }
+  .delMsgBtn { background:#26314d; color:#ff9aa2; border:1px solid #3a466e; border-radius:6px; padding:2px 7px; font-size:10.5px; cursor:pointer; margin-left:auto; }
+  .delMsgBtn:hover { background:#4a2734; }
+  .msgPhoto { display:block; max-width:100%; max-height:300px; border-radius:8px; margin-top:7px; border:1px solid #3a466e; }
+  .modal { position:fixed; inset:0; background:rgba(6,8,14,.82); display:flex; align-items:center; justify-content:center; padding:16px; z-index:100; }
+  .modal[hidden] { display:none; }
+  .modalBox { background:#10131a; border:1px solid #3a466e; border-radius:12px; max-width:900px; width:100%; max-height:86vh; display:flex; flex-direction:column; padding:14px; }
+  .modalBox h3 { margin:0 0 6px; font-size:15px; display:flex; gap:8px; align-items:center; }
+  .modalBox h3 span { flex:1; }
+  .modalMeta { font-size:11.5px; color:#9aa6cc; margin-bottom:8px; word-break:break-word; }
+  .modalBox pre { flex:1; min-height:50vh; max-height:68vh; overflow:auto; margin:0; padding:10px; background:#0a0d16; border:1px solid #2c3650; border-radius:8px; color:#dbe3ff; font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace; white-space:pre-wrap; word-wrap:break-word; }
+  .modalActions { display:flex; gap:8px; justify-content:flex-end; margin-top:10px; }
+  code { background:#1a2030; padding:1px 5px; border-radius:4px; color:#ffd97a; font-size:11.5px; }
+  @media (max-width:820px) { .grid { grid-template-columns:1fr; } .feed { height:340px; } }
+</style>
+
+<div class="wrap">
+  <div class="top">
+    <h1>🏙️ Город · Кира · София — Telegram мост</h1>
+    <a href="https://perchance.org/8q91f25mcn" target="_blank" rel="noopener">базовый генератор «Город» ↗</a>
+    <span id="statusBadgeEl" class="badge"><i></i><span>не подключено</span></span>
+  </div>
+
+  <div class="card">
+    <h2>⚙️ Подключение к Cloudflare Worker</h2>
+    <div class="row">
+      <div><label for="workerUrlInput">Worker URL</label><input id="workerUrlInput" type="text" placeholder="https://gorod-telegram-bridge.ваш-субдомен.workers.dev"></div>
+      <div><label for="bridgeTokenInput">Bridge token</label><input id="bridgeTokenInput" type="password" placeholder="секрет BRIDGE_TOKEN"></div>
+      <button id="connectBtn">Подключить</button>
+      <button id="disconnectBtn" class="ghost">Отключить</button>
+    </div>
+    <div class="hint">
+      Держите эту вкладку открытой: она забирает сообщения из воркера, генерирует ответ «Городом» через Perchance AI и возвращает текст + раздел + кнопки.
+      Пока вкладка закрыта, бот отвечает локальной симуляцией воркера.
+      <br>Запросы к воркеру идут через прокси Perchance (super-fetch-plugin) для обхода CORS; сообщения Telegram передаются на ваш Cloudflare Worker и в Perchance AI (ai-text-plugin), чтобы сформировать ответ.
+      Фото генерируются через Perchance (text-to-image-plugin) и отправляются в ваш Telegram через воркер; нажмите «🔍 что ушло модели» на сообщении, чтобы увидеть точный промт.
+    </div>
+    <div class="row" style="margin-top:10px;">
+      <div><label for="charUrlInput">Динамическая загрузка персонажа (share-ссылка ai-character-chat с ?data=...gz)</label><input id="charUrlInput" type="text" placeholder="https://perchance.org/ai-character-chat?data=София~...gz"></div>
+      <button id="loadCharBtn">Подтянуть перса</button>
+    </div>
+    <div class="row" style="margin-top:10px;">
+      <div><label for="kiraUrlInput">Кира · ссылка на карточку</label><input id="kiraUrlInput" type="text" placeholder="https://perchance.org/ai-character-chat?data=Кира~67c629418d9fdbd3121642145f557651.gz"></div>
+      <button id="kiraRefreshBtn" class="ghost">🔄 Обновить Киру</button>
+    </div>
+    <div class="row" style="margin-top:8px;">
+      <div><label for="sofiaUrlInput">София · ссылка на карточку</label><input id="sofiaUrlInput" type="text" placeholder="https://perchance.org/ai-character-chat?data=София~39867e357b422ed2ecdb2476933147fe.gz"></div>
+      <button id="sofiaRefreshBtn" class="ghost">🔄 Обновить Софию</button>
+    </div>
+    <div class="row" style="margin-top:8px;">
+      <div><label for="genUrlInput">18 image generator 💋 🔥 · ссылка на карточку</label><input id="genUrlInput" type="text" placeholder="https://perchance.org/ai-character-chat?data=18_image_generator_...gz"></div>
+      <button id="genRefreshBtn" class="ghost">🔄 Обновить генератор</button>
+    </div>
+  </div>
+
+  <div class="grid">
+    <div class="card">
+      <h2>💬 Лента и тест</h2>
+      <div id="feedEl" class="feed"></div>
+      <div id="loadingEl" class="loading"><span class="spin"></span><span>Город отвечает…</span></div>
+      <div class="testbar">
+        <select id="testModeSelect" style="flex:none; background:#0e1220; color:#e8eaf0; border:1px solid #354063; border-radius:9px; padding:8px;">
+          <option value="city">🏙️ Город</option>
+          <option value="character:Кира">💬 Кира</option>
+          <option value="character:София">💬 София</option>
+          <option value="character:18 image generator 💋 🔥">🖼️ 18 image generator 💋 🔥</option>
+          <option value="general">👥 Общий чат</option>
+          <option value="scenario">🎬 Сценарий</option>
+        </select>
+        <textarea id="testInput" placeholder="Проверить локально: /map, /event, /time +2, /people или свободный текст…"></textarea>
+        <button id="testSendBtn">Отправить</button>
+      </div>
+      <div class="hint">Локальный тест не отправляет ничего в Telegram — он проверяет ответ Города и подбор кнопок.</div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>📍 Состояние города</h2>
+        <div class="kv">
+          <b>Собеседник</b><span id="modeEl">—</span>
+          <b>Раздел</b><span id="sectionEl">—</span>
+          <b>Время</b><span id="timeEl">—</span>
+          <b>Место</b><span id="placeEl">—</span>
+          <b>Диалог</b><span id="dialogEl">—</span>
+          <b>Очередь</b><span id="queueEl">—</span>
+          <b>Мир</b><span id="worldEl">—</span>
+          <b>Лор</b><span id="loreEl">—</span>
+        </div>
+        <div id="sectionChipsEl" class="chips"></div>
+        <div class="chips">
+          <button id="newDialogBtn">🆕 Новый диалог (пустая память)</button>
+          <button id="refreshCharBtn">🔄 Обновить перса из gz</button>
+          <button id="loreBtn">📚 Показать лор</button>
+        </div>
+      </div>
+      <div class="card">
+        <h2>🔘 Кнопки последнего ответа</h2>
+        <div id="keyboardPreviewEl" class="kb"></div>
+        <div class="hint">Кнопки зависят от раздела, текста ответа и состояния мира (общая функция <code>deriveButtons</code> в воркере и мосте).</div>
+      </div>
+      <div class="card">
+        <h2>⌨️ Команды</h2>
+        <div class="hint" style="margin-top:0;">
+          <code>/map</code> <code>/go</code> <code>/where</code> <code>/here</code> <code>/people</code>
+          <code>/info</code> <code>/newchar</code> <code>/dialog</code> <code>/join</code> <code>/invite</code>
+          <code>/enddialog</code> <code>/event</code> <code>/time</code> <code>/story</code> <code>/mem</code>
+          <code>/savemem</code> <code>/summary</code> <code>/lore</code> <code>/menu</code>
+          <br><code>/image &lt;описание&gt;</code> <code>/photo</code> <code>/del</code> <code>/new</code> <code>/lore</code> <code>/refreshchar</code> <code>/loadchar</code> <code>/view</code> <code>/initiative</code> <code>/proactiveinfo</code>
+          <br><code>/scenario [текст|auto]</code> <code>/scenadd</code> <code>/scenstart</code> <code>/scenrun</code> <code>/scenreply</code> <code>/scenmulti</code> <code>/scenreset</code>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="promptModalEl" class="modal" hidden>
+  <div class="modalBox">
+    <h3><span>🔍 Что отправлено модели</span><button id="promptCloseBtn" class="ghost">✕</button></h3>
+    <div id="promptMetaEl" class="modalMeta"></div>
+    <pre id="promptTextEl"></pre>
+    <div class="modalActions"><button id="promptCopyBtn" class="ghost">📋 копировать</button></div>
+  </div>
+</div>
+
+<script type="module" src="src/bridge/bridge.js"></script>
