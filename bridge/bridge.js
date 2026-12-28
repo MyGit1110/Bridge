@@ -627,7 +627,7 @@ function commandText(st, ctx) {
 
 const NARRATIVE_COMMANDS = new Set(['/go', '/loc', '/invite', '/event', '/story', '/scen', '/ai', '/sys', '/user', '/newchar', '/newchar2', '/dialog']);
 const IMAGE_COMMANDS = new Set(['/image', '/photo', '/img', '/фото', '/картинка']);
-const PHOTO_REQUEST_RE = /((?:пришли|скинь|отправь|сделай|сгенерируй|покажи|нарисуй|дай|закинь|кинь|сними|сфоткай|хочу|можно|сможешь|умеешь|присылай|кидай)\s+[^\n.!?]{0,45}(?:фото|фотк\w*|селфи|снимк\w*|картинк\w*|изображени\w*|photo|selfie|picture|image)|^\s*(?:фото|селфи|фотка|снимок|photo|selfie)\s*[?!.]*$)/i;
+const PHOTO_MENTION_RE = /(селфи|фотк\w*|фото|снимк\w*|картинк\w*|изображени\w*|selfie|photo|picture|image)/i;
 
 // ============================================================================
 // Карточки ai-character-chat: описание, reminder, initialMessages, customCode
@@ -1159,7 +1159,7 @@ async function buildCharacterResponse(st, userText, job) {
   const shownUser = forceImage
     ? (String(userText).replace(/^\/(image|photo|img|фото|картинка)\s*/i, '').trim() || 'пришли селфи')
     : userText;
-  const needTag = forceImage || (!isProactive && !isGreeting && PHOTO_REQUEST_RE.test(userText));
+  const needTag = forceImage || (!isProactive && !isGreeting && PHOTO_MENTION_RE.test(userText));
 
   // Проактивный ход Софии по PROACTIVE ENGINE v3.2 из её customCode.
   if (card.key === 'sofia' && isProactive) {
@@ -1848,3 +1848,4 @@ async function init() {
 }
 
 init();
+
