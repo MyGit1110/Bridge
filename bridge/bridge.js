@@ -1430,6 +1430,163 @@ async function buildGeneralResponse(st, userText, job) {
   return { text: reply, card: speaker, history, info: gen?.info || null, photo };
 }
 
+// --- Отдельный сценарный режим: сценарий → участники → ходы сценария / реплики персов ---
+function scenarioState(st) {
+  if (!st.scenario || typeof st.scenario !== 'object') {
+    st.scenario = { text: '', participants: [], activeIdx: 0, stage: 'scenario', messages: [] };
+  }
+  if (!Array.isArray(st.scenario.participants)) st.scenario.participants = [];
+  if (!Array.isArray(st.scenario.messages)) st.scenario.messages = [];
+  if (typeof st.scenario.activeIdx !== 'number') st.scenario.activeIdx = 0;
+  return st.scenario;
+}
+function scenarioCandidateChars(st) {
+  const out = [];
+  const names = [
+    'Кира', 'София', '18 image generator 💋 🔥',
+    ...Object.keys(cfg.dynamicCards || {}),
+    ...(st.generalParticipants || []),
+    ...(st.customPeople || []).map(p => p.name),
+    ...(scenarioState(st).participants || []),
+  ];
+  for (const n of names) {
+    if (n && !out.some(x => x.toLowerCase() === String(n).toLowerCase())) out.push(String(n));
+  }
+  return out;
+}
+function scenarioExtraNote(st, sc) {
+  const city = cityContextForGeneral(st);
+  return [
+    city ? `<CITY CONTEXT> (текущая ситуация в городе — используй, если уместно; не выдумывай новых фактов)\n${city}\n</CITY CONTEXT>` : '',
+    `🎬 СЦЕНАРИЙ (веди строго по нему):\n${sc.text || '(сценарий ещё не задан)'}`,
+    `👥 Участники сцены: ${sc.participants.join(', ') || '(не выбраны)'}. Пиши только от своего имени, не пиши за других участников и за игрока.`,
+  ].filter(Boolean).join('\n\n');
+}
+function cleanScenarioText(text, name) {
+  return String(text || '')
+    .replace(new RegExp('^\\[\\[' + escapeRe(name) + '[^\\]]*\\]\\]:\\s*', 'i'), '')
+    .replace(new RegExp('^' + escapeRe(name) + ':\\s*', 'i'), '')
+    .replace(/^👥\s*[^:]+:\s*/, '')
+    .replace(/\n\[\[[\s\S]*$/, '').trim();
+}
+function pushScenario(sc, name, text) {
+  const clean = cleanMemoryText(text);
+  if (!name || !clean) return;
+  sc.messages.push(`${name}: ${clean}`);
+  if (sc.messages.length > 32) sc.messages.splice(0, sc.messages.length - 32);
+}
+async function scenarioCardFor(name, st) {
+  const cached = cfg.dynamicCards?.[name]?.card;
+  if (cached && cached.name.toLowerCase() === String(name).toLowerCase()) return cached;
+  const card = await getCharacter(name);
+  if (card.name.toLowerCase() === String(name).toLowerCase()) return card;
+  const person = findPerson(name, st);
+  return {
+    ...card, name, reminderMessage: '', initialMessages: [],
+    description: person
+      ? `${name}, ${person.role || 'житель города'}. Характер: ${person.trait || 'свой'}. Говори от первого лица, кратко и в образе.`
+      : card.description || card.roleInstruction,
+  };
+}
+// «Генератор сценария»: придумывает завязку по текущему городу и лору.
+async function generateScenario(st, job) {
+  currentLoreState = st;
+  const city = cityContextForGeneral(st);
+  const loreLine = loreMessageForThread();
+  const idea = String(job?.text || '').replace(/^\/scenario\s+auto\b/i, '').replace(/^\/scen(?:ario|е)?\s*/i, '').trim();
+  const candidates = scenarioCandidateChars(st);
+  const instruction = [
+    'Ты — сценарист («Режиссёр сюжета») ролевой игры «Город».',
+    'Придумай короткий играбельный сценарий на русском (3–5 предложений): обстановка, завязка, конфликт или интрига, чем заняты персонажи и первый шаг истории.',
+    'Опирайся на текущее состояние города, не противоречь ему и не выдумывай новых глобальных фактов. Не пиши реплик от имени персонажей и за игрока, не добавляй заголовков и списков — только текст сценария.',
+    idea ? `Пожелание игрока: ${idea}` : 'Пожеланий нет — придумай завязку под текущую обстановку.',
+    city ? `<CITY CONTEXT>\n${city}\n</CITY CONTEXT>` : '',
+    loreLine ? `<LORE>\n${loreLine}\n</LORE>` : '',
+    candidates.length ? `Добавленные персонажи: ${candidates.join(', ')}.` : '',
+  ].filter(Boolean).join('\n\n');
+  const gen = await generateAi({ instruction, stopSequences: ['\n\n---'], label: '🎬 Генератор сценария' });
+  const text = String(gen?.text || '').replace(/^\s*(сценарий|завязка)\s*:/i, '').trim();
+  return { text, info: gen?.info || null };
+}
+// Ход «Сценария»: двигает историю, не пишет реплики за персонажей.
+async function buildScenarioNarrator(st) {
+  currentLoreState = st;
+  const sc = scenarioState(st);
+  const instruction = [
+    'Below are some general notes, and then some MESSAGES between several characters. Use this context to complete the \'>>> TASK\' which is specified at the end of this instruction.',
+    '', IMPORTANT_NOTES_TEXT, '\n---\n',
+    scenarioExtraNote(st, sc),
+    '\n---\n',
+    'The messages so far:', '', '<MESSAGES>', formatMessagesText(promptHistoryLines(sc.messages), 'Сценарий'), '</MESSAGES>',
+    '',
+    '>>> TASK: Напиши один ход «Сценария» (2–4 предложения на русском): что происходит дальше строго по сценарию, обстановка, событие или поворот. Не пиши реплики и действия от имени персонажей и не пиши за игрока; дай персонажам пространство отреагировать.',
+  ].filter(Boolean).join('\n').trim();
+  const gen = await generateAi({ instruction, stopSequences: ['\n\n[[', '\n[['], label: '🎬 Сценарий · ход' });
+  const text = cleanScenarioText(gen?.text, 'Сценарий');
+  pushScenario(sc, 'Сценарий', text);
+  return { text: text || 'Сценарий не ответил — попробуйте ещё раз.', info: gen?.info || null };
+}
+// Ответ одного актуального персонажа в сценарии (или всех по очереди при multiple).
+async function buildScenarioReplies(st, userText, job) {
+  currentLoreState = st;
+  const sc = scenarioState(st);
+  const isMulti = job?.kind === 'scenmulti';
+  const isCmd = /^\/(scenreply|scenmulti)\b|^\(ответ от имени/i.test(String(userText || '').trim());
+  const shownUser = cleanMemoryText(isCmd ? '' : userText);
+  const names = sc.participants.length ? sc.participants : ['Кира'];
+  const needTag = PHOTO_MENTION_RE.test(String(userText || '')) || job?.kind === 'image';
+  const mention = names.find(n => new RegExp('(?:^|[\\s@])' + escapeRe(n) + '\\b', 'i').test(String(userText || '')));
+  const start = mention ? names.indexOf(mention) : Math.abs(sc.activeIdx || 0) % names.length;
+  const order = isMulti ? names.map((_, i) => names[(start + i) % names.length]) : [names[start]];
+  if (shownUser) pushScenario(sc, 'Игрок', shownUser);
+
+  const lines = [];
+  let lastInfo = null, photo = null, sender = '', senderLabel = '';
+  for (const name of order) {
+    const card = await scenarioCardFor(name, st);
+    const msgs = promptHistoryLines(sc.messages);
+    const build = (strict = false) => buildAiCharInstruction(card, {
+      messages: msgs,
+      task: needTag ? imageTagTask(card, shownUser || 'пришли селфи', { strict })
+        : `Write the next 1–2 messages as ${card.name} only, reacting to the scenario and the current city situation. Stay in character, address the player and other participants naturally, do not write for the player or for other participants, and do not answer commands.`,
+      withImageNote: needTag,
+      extraNote: scenarioExtraNote(st, sc),
+    });
+    const startWith = `[[${card.name} (using the REMINDER)]]:`;
+    const stopSequences = ['\n\n[[', '\n[['];
+    let gen = await generateAi({ instruction: build(false), startWith, stopSequences, label: `Сценарий · ${card.name}` });
+    let reply = cleanScenarioText(gen?.text, card.name);
+    let tag = extractImageTag(reply);
+    if (!tag && needTag) {
+      try {
+        const retry = await generateAi({ instruction: build(true), startWith, stopSequences, label: `Сценарий · ${card.name} (маркер)` });
+        const retryReply = cleanScenarioText(retry?.text, card.name);
+        tag = extractImageTag(retryReply);
+        if (tag) { reply = retryReply; gen = { ...gen, info: retry?.info || gen?.info }; }
+      } catch (e) { console.warn('Scenario tag retry failed:', e); }
+    }
+    if (tag) {
+      const result = await generatePhoto({ prompt: tag.prompt, card, caption: tag.caption || undefined });
+      reply = result.text;
+      photo = result.photo;
+      if (photo && tag.caption) { photo.caption = tag.caption; reply = tag.caption; }
+    } else if (isMulti && needTag && !photo) {
+      reply = reply || '...';
+    }
+    if (!reply && !photo) reply = `${card.name}: прости, мысль рассыпалась…`;
+    pushScenario(sc, card.name, reply);
+    lines.push(`${isMulti ? '👥 ' + card.name + ': ' : ''}${reply}`);
+    lastInfo = gen?.info || lastInfo;
+    if (!sender) { sender = card.name; senderLabel = `🎭 Сценарий · ${card.name}`; }
+  }
+  return {
+    text: lines.join('\n\n'),
+    sender: isMulti ? '' : sender,
+    senderLabel: isMulti ? '' : senderLabel,
+    info: lastInfo, photo,
+  };
+}
+
 async function buildResponse(st, userText, ctx) {
   const cmd = ctx.cmd;
   const exactRaw = commandText(st, ctx);
@@ -1590,6 +1747,7 @@ function renderState() {
   const st = getWorld(cfg.lastChatId);
   $('modeEl').textContent = st.mode === 'general'
     ? `👥 Общий чат: ${(st.generalParticipants || ['Кира', 'София']).join(', ')}`
+    : st.mode === 'scenario' ? `🎬 Сценарий · ${(() => { const sc = scenarioState(st); return sc.stage === 'running' ? (sc.participants[sc.activeIdx % Math.max(1, sc.participants.length)] || sc.participants.join(', ')) : sc.stage; })()}`
     : st.mode === 'character' ? `💬 ${st.character || 'персонаж'}` : '🏙️ Город';
   $('sectionEl').textContent = SECTIONS[st.section]?.title || st.section;
   $('timeEl').textContent = clock(st);
@@ -1602,6 +1760,7 @@ function renderState() {
   for (const [label, cmd] of [
     ['🏙️ Город', '/city'], ['💬 Кира', '/char Кира'], ['💬 София', '/char София'],
     ['👥 Общий чат', '/general'],
+    ['🎬 Сценарий', '/scenario'],
     ['🆕 Новый диалог', '/new'], ['🔄 Обновить перса', '/refreshchar'], ['📚 Лор', '/lore'],
   ]) {
     const b = document.createElement('button');
@@ -1624,6 +1783,11 @@ function renderKeyboardPreview(buttons) {
   const st = getWorld(cfg.lastChatId);
   const list = buttons || (st.mode === 'general'
     ? deriveButtons({ section: 'char', mode: 'general', text: st.lastResponse || '' })
+    : st.mode === 'scenario'
+      ? deriveButtons({
+        section: 'scenario', mode: 'scenario', text: st.lastResponse || '',
+        state: { stage: scenarioState(st).stage, participants: scenarioState(st).participants, candidates: scenarioCandidateChars(st) },
+      })
     : st.mode === 'character'
       ? deriveButtons({ section: 'char', mode: 'character', text: st.lastResponse || '' })
       : deriveButtons({
@@ -1656,7 +1820,7 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
   }
   generating = true;
   const isImageJob = /18 image generator/i.test(job.character || '')
-    || (job.mode !== 'character' && job.mode !== 'general' && (job.kind === 'image' || IMAGE_COMMANDS.has(normalizeCommand(job.text))));
+    || (job.mode !== 'character' && job.mode !== 'general' && job.mode !== 'scenario' && (job.kind === 'image' || IMAGE_COMMANDS.has(normalizeCommand(job.text))));
   $('loadingEl').querySelector('span:last-child').textContent = isImageJob ? 'Фото генерируется…' : 'Ответ генерируется…';
   $('loadingEl').classList.add('show');
   try {
@@ -1665,26 +1829,34 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
     const mode = job.mode || 'city';
     st.mode = mode;
     if (job.character) st.character = job.character;
+    if (mode === 'scenario' && job.scenario) {
+      const sc = scenarioState(st);
+      if (typeof job.scenario.text === 'string') sc.text = job.scenario.text;
+      if (Array.isArray(job.scenario.participants)) sc.participants = [...job.scenario.participants];
+      if (typeof job.scenario.activeIdx === 'number') sc.activeIdx = job.scenario.activeIdx;
+      if (job.scenario.stage) sc.stage = job.scenario.stage;
+    }
     const cmd = normalizeCommand(userText);
     const arg = commandArg(userText);
     const isStart = job.start === true || job.kind === 'greeting'
       || job.kind === 'reset' || cmd === '/new' || cmd === '/newchat' || cmd === '/reset';
     const scopeRaw = String(job.resetScope || arg || '').toLowerCase();
-    const scope = scopeRaw === 'general' ? 'general'
+    const scope = scopeRaw === 'scenario' ? 'scenario'
+      : scopeRaw === 'general' ? 'general'
       : scopeRaw === 'current' && mode === 'character' && job.kind !== 'greeting' && !job.start ? 'current' : 'all';
     if (isStart) {
       resetDialogueMemory(st, { scope, who: st.character || 'Кира', chatId: job.chatId });
     }
     if (!(job.kind === 'greeting' || job.start === true)) {
       addFeed({
-        kind: 'user', tag: `${tag === 'Telegram' ? (mode === 'general' ? 'Общий чат' : mode === 'character' ? (job.character || 'Персонаж') : 'Telegram') : tag} · ${job.chatId}`,
+        kind: 'user', tag: `${tag === 'Telegram' ? (mode === 'scenario' ? 'Сценарий' : mode === 'general' ? 'Общий чат' : mode === 'character' ? (job.character || 'Персонаж') : 'Telegram') : tag} · ${job.chatId}`,
         text: userText, chatId: job.chatId,
         tgMessageId: !isTest ? job.placeholderId : null,
         tgUserMessageId: !isTest ? job.userMessageId : null,
       });
     }
 
-    let buttons, replyTag, sender = '', info = null, photo = null;
+    let buttons, replyTag, sender = '', senderLabel = '', info = null, photo = null;
     const isImagePersona = /18 image generator/i.test(job.character || st.character || '');
     if (isStart && !(job.kind === 'lore' || cmd === '/lore')) {
       const who = st.character || 'Кира';
@@ -1703,9 +1875,15 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
       } else {
         st.lastResponse = scope === 'general'
           ? '🆕 Общий чат начат с чистого контекста. Личные диалоги персонажей не тронуты.'
+          : scope === 'scenario'
+            ? '🆕 Сценарий начат с чистого контекста. Текст сценария и участники сохранены.'
           : `🆕 Новый диалог с пустой памятью${mode === 'character' ? ` с ${who}` : ''}: старые сообщения, история, лор и сводки удалены.`;
         replyTag = 'Память';
-        buttons = deriveButtons({ section: mode === 'character' ? 'char' : 'main', mode, text: st.lastResponse });
+        buttons = deriveButtons({
+          section: mode === 'scenario' ? 'scenario' : mode === 'character' ? 'char' : 'main',
+          mode, text: st.lastResponse,
+          state: { stage: scenarioState(st).stage, participants: scenarioState(st).participants, candidates: scenarioCandidateChars(st) },
+        });
       }
     } else if (job.kind === 'lore' || cmd === '/lore') {
       const sub = arg.trim();
@@ -1746,6 +1924,44 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
       buttons = deriveButtons({
         section: 'char', mode: 'character', text: st.lastResponse,
         extraButtons: [{ label: '🖼️ Ещё фото', cmd: '/image ' + (commandArg(userText) || 'селфи') }],
+      });
+    } else if (mode === 'scenario') {
+      const sc = scenarioState(st);
+      if (job.kind === 'scenario_generate' || cmd === '/scenario' && /^auto\b/i.test(arg.trim())) {
+        const resp = await generateScenario(st, job);
+        st.lastResponse = resp.text || 'Не удалось придумать сценарий — попробуйте ввести его вручную.';
+        if (resp.text) {
+          sc.text = resp.text;
+          sc.stage = 'participants';
+          sc.messages = [];
+        }
+        info = resp.info;
+        replyTag = '🎬 Генератор сценария';
+      } else if (job.kind === 'scenrun' || cmd === '/scenrun') {
+        const resp = await buildScenarioNarrator(st);
+        st.lastResponse = resp.text;
+        st.section = 'scenario';
+        info = resp.info;
+        sender = 'Сценарий';
+        senderLabel = '🎬 Сценарий';
+        replyTag = '🎬 Сценарий';
+      } else if (job.kind === 'scenreply' || job.kind === 'scenmulti' || cmd === '/scenreply' || cmd === '/scenmulti') {
+        const resp = await buildScenarioReplies(st, userText, job);
+        st.lastResponse = resp.text;
+        st.section = 'scenario';
+        info = resp.info;
+        photo = resp.photo;
+        sender = resp.sender;
+        senderLabel = resp.senderLabel;
+        replyTag = resp.sender ? `Сценарий · ${resp.sender}` : '🎬 Сценарий · все';
+      } else {
+        st.lastResponse = `🎬 Сценарий: ${sc.text || 'не задан'}. Участники: ${sc.participants.join(', ') || 'не выбраны'}.`;
+        st.section = 'scenario';
+        replyTag = '🎬 Сценарий';
+      }
+      buttons = deriveButtons({
+        section: 'scenario', mode: 'scenario', text: st.lastResponse,
+        state: { stage: sc.stage, participants: sc.participants, candidates: scenarioCandidateChars(st) },
       });
     } else if (mode === 'general') {
       const resp = await buildGeneralResponse(st, userText, job);
@@ -1819,6 +2035,7 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
         };
       }
       if (sender) payload.sender = sender;
+      if (senderLabel) payload.senderLabel = senderLabel;
       if (photo?.photoBase64) {
         payload.photoBase64 = photo.photoBase64;
         payload.photoPrompt = photo.prompt;
@@ -1846,13 +2063,96 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
   }
 }
 
+async function testScenarioMessage(text, cmd, arg, chatId) {
+  const st = getWorld(chatId);
+  const sc = scenarioState(st);
+  st.mode = 'scenario'; st.section = 'scenario';
+  const status = body => {
+    st.lastResponse = body;
+    save();
+    addFeed({ kind: '', tag: '🎬 Сценарий', text: body, section: 'scenario', chatId });
+    renderState();
+    renderKeyboardPreview(deriveButtons({
+      section: 'scenario', mode: 'scenario', text: body,
+      state: { stage: sc.stage, participants: sc.participants, candidates: scenarioCandidateChars(st) },
+    }));
+  };
+  const job = (kind, msg = text.trim()) => processJob({
+    chatId, text: msg, mode: 'scenario', character: '', kind,
+    scenario: { text: sc.text, participants: sc.participants, activeIdx: sc.activeIdx, stage: sc.stage },
+  }, { isTest: true, tag: 'Локальный тест' });
+  if (cmd === '/scenreset') {
+    st.scenario = { text: '', participants: [], activeIdx: 0, stage: 'scenario', messages: [] };
+    status('🎬 Сценарный режим сброшен. Введите сценарий или нажмите «🎲 Придумать сценарий».');
+    return;
+  }
+  if (cmd === '/scenario' || cmd === '/сценарий' || cmd === '/scene') {
+    if (/^participants\b|участник/i.test(arg)) {
+      status(`🎬 Сценарий: ${sc.text}\n👥 Участники: ${sc.participants.join(', ') || 'не выбраны'}`);
+      return;
+    }
+    if (/^(auto|придумай|сгенерируй)\b/i.test(arg)) {
+      sc.stage = 'scenario';
+      await job('scenario_generate', '/scenario auto');
+      return;
+    }
+    if (arg.trim()) {
+      sc.text = arg.trim().slice(0, 3000);
+      sc.stage = 'participants';
+      sc.activeIdx = 0;
+      status(`🎬 Сценарий принят: ${sc.text}\n\n👥 Выберите участников из добавленных персонажей кнопками или именами через запятую, затем «✅ Начать сценарий».`);
+      return;
+    }
+    sc.stage = 'scenario';
+    status('🎬 Сценарный режим. Сначала задайте сценарий: напишите завязку или нажмите «🎲 Придумать сценарий».');
+    return;
+  }
+  if (cmd === '/scenadd' || (!cmd && sc.stage === 'participants')) {
+    const raw = cmd === '/scenadd' ? arg : text;
+    const names = raw.trim().toLowerCase() === 'all'
+      ? scenarioCandidateChars(st).slice(0, 4)
+      : raw.split(/[,;]|\s+и\s+/).map(x => x.replace(/^@/, '').trim()).filter(Boolean).slice(0, 8);
+    for (const name of names) {
+      const i = sc.participants.findIndex(x => x.toLowerCase() === name.toLowerCase());
+      if (i >= 0) sc.participants.splice(i, 1);
+      else if (sc.participants.length < 8 && /^[\p{L}\d_\s\-]{2,60}$/u.test(name)) sc.participants.push(name);
+    }
+    status(`👥 Участники (${sc.participants.length}): ${sc.participants.join(', ') || 'не выбраны'}${sc.text ? `\n🎬 Сценарий: ${sc.text}` : ''}`);
+    return;
+  }
+  if (cmd === '/scenstart') {
+    if (!sc.text || !sc.participants.length) {
+      status('Сначала задайте сценарий и выберите хотя бы одного участника.');
+      return;
+    }
+    sc.stage = 'running'; sc.activeIdx = 0; sc.messages = [];
+    status(`🎬 Сценарий готов. Участники: ${sc.participants.join(', ')}. Нажмите «🎬 Запустить сценарий» или «💬 Ответ».`);
+    return;
+  }
+  if (!cmd && sc.stage === 'scenario') {
+    sc.text = text.trim().slice(0, 3000);
+    sc.stage = 'participants';
+    status(`🎬 Сценарий принят: ${sc.text}\n\n👥 Выберите участников, затем «✅ Начать сценарий».`);
+    return;
+  }
+  if (sc.stage !== 'running' || !sc.participants.length) {
+    status('🎬 Сначала задайте сценарий и участников (/scenario).');
+    return;
+  }
+  if (cmd === '/scenrun') { await job('scenrun', '/scenrun'); return; }
+  if (cmd === '/scenmulti') { await job('scenmulti', '/scenmulti'); return; }
+  if (cmd === '/scenreply') { await job('scenreply', '(ответ от имени текущего персонажа)'); return; }
+  await job('scenreply');
+}
+
 async function testMessage(text) {
   if (!text?.trim()) return;
   const sel = $('testModeSelect')?.value || 'city';
   const [mode, character] = sel.split(':');
-  const chatId = mode === 'general' ? 'local:general' : mode === 'character' ? `local:${character}` : 'local';
+  const chatId = mode === 'scenario' ? 'local:scenario' : mode === 'general' ? 'local:general' : mode === 'character' ? `local:${character}` : 'local';
   const cmd = normalizeCommand(text);
   const arg = commandArg(text);
+  if (mode === 'scenario') return testScenarioMessage(text, cmd, arg, chatId);
   if (cmd === '/general' || cmd === '/group' || cmd === '/общий') {
     const st = getWorld(chatId);
     st.mode = 'general';
