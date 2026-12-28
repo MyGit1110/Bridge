@@ -128,7 +128,7 @@ const HELP_TEXT = [
   '🖼️ /image &lt;описание&gt; — фото через «18 image generator 💋 🔥» в этот чат',
   '🔍 /prompt — промт последнего ответа (кнопка «🔍 Промт» есть на каждом ответе)',
   '🗑️ /del [N] — удалить последнее (или N последних) сообщение бота и свою команду; кнопки «🗑» и «🗑 Моё» — под каждым ответом',
-  '🆕 /new [all] — начать новый диалог с пустой памятью (история, лор, сводки); /lore [текст|clear] — лор чата',
+  '🆕 /new [all] — начать диалог с начала: удалить старые сообщения из Telegram, очистить историю, лор и сводки; /lore [текст|clear] — лор чата',
   '🔄 /refreshchar — подтянуть актуальную карточку из gz; /loadchar <share-ссылка> — загрузить любого персонажа',
   '📅 /view — Кира: суммаризация переписки в скрытый лор',
   '⚡ /initiative, /resetproactive, /proactiveinfo — PROACTIVE ENGINE Софии',
@@ -304,6 +304,7 @@ function deriveButtons({ section = 'main', text = '', state = {}, extraButtons =
       ...(extraButtons || []).slice(0, 5),
       { label: '🖼️ Фото', cmd: '/image ' + (commandArg(text).slice(0, 60) || 'селфи') },
       { label: '⏭️ Ход перса', cmd: '/proactive' },
+      { label: '🆕 С начала', cmd: '/new' },
       { label: '👤 Сменить перса', cmd: '/char' },
       { label: '🏙️ К Городу', cmd: '/city' },
     ];
@@ -618,17 +619,17 @@ export class BridgeHub {
     if (res?.result?.message_id) await this.withState(() => trackBotMessage(this.chat(chatId), res.result.message_id));
     return res;
   }
-  async enqueue(chatId, text, { mode, character, kind = 'message', userMessageId = null, resetScope = '' } = {}) {
+  async enqueue(chatId, text, { mode, character, kind = 'message', userMessageId = null, resetScope = '', start = false } = {}) {
     const st = this.chat(chatId);
     if (userMessageId) trackUserMemory(st, userMessageId, { userText: text, mode: mode || st.mode, character: character || st.character });
     const job = {
       id: crypto.randomUUID(), chatId, text,
       mode: mode || st.mode, character: character || st.character,
       section: st.mode === 'character' ? 'char' : detectSection(text, '', st.section),
-      kind, ts: Date.now(), placeholderId: null, userMessageId, resetScope,
+      kind, ts: Date.now(), placeholderId: null, userMessageId, resetScope, start,
     };
     const placeholder = await tg(this.env.BOT_TOKEN, 'sendMessage', {
-      chat_id: chatId, text: kind === 'image' ? '⏳ Фото генерируется…' : kind === 'proactive' ? '⏳ Пишет…' : '⏳ Город отвечает…', disable_web_page_preview: true,
+      chat_id: chatId, text: kind === 'image' ? '⏳ Фото генерируется…' : (kind === 'proactive' || kind === 'greeting') ? '⏳ Пишет…' : '⏳ Город отвечает…', disable_web_page_preview: true,
     });
     if (placeholder.ok && placeholder.result?.message_id) job.placeholderId = placeholder.result.message_id;
     await this.withState(() => { this._data.queue.push(job); this._flushWaiters(); });
@@ -696,6 +697,38 @@ export class BridgeHub {
       this._data.queue.push({ id: crypto.randomUUID(), chatId, kind: 'forget', forget: list, ts: Date.now() });
       this._flushWaiters();
     });
+  }
+  // При начале диалога удаляем старые сообщения из Telegram и из памяти воркера,
+  // чтобы персонаж начал с самого начала, без прошлой переписки и лора.
+  async clearChatMessages(chatId) {
+    const ids = await this.withState(() => {
+      const s = this.chat(chatId);
+      const set = new Set([...s.botMessageIds, ...s.recentUserMessageIds]);
+      if (s.lastUserMessageId) set.add(s.lastUserMessageId);
+      if (s.lastBotMessageId) set.add(s.lastBotMessageId);
+      return [...set];
+    });
+    let deleted = 0;
+    for (const id of ids) {
+      const r = await tg(this.env.BOT_TOKEN, 'deleteMessage', { chat_id: chatId, message_id: id });
+      if (r.ok) deleted++;
+    }
+    await this.withState(() => {
+      const s = this.chat(chatId);
+      s.history = [];
+      s.botMessageIds = [];
+      s.recentUserMessageIds = [];
+      s.lastBotMessageId = null;
+      s.lastUserMessageId = null;
+      s.pendingMessageId = null;
+      s.messageMemory = {};
+      s.userMessageMemory = {};
+      s.promptLog = {};
+      s.promptSeq = 0;
+      s.sofiaProactive = { aiCountSinceLast: 0, threshold: 12, countTotal: 0, lastType: null };
+      s.lastActivity = Date.now();
+    });
+    return deleted;
   }
   async handleText(chatId, text, userMessageId = null) {
     const cmd = normalizeCommand(text);
@@ -797,6 +830,7 @@ export class BridgeHub {
       }
       const chosen = name || dynamicName;
       await this.withState(() => { const s = this.chat(chatId); s.mode = 'character'; s.character = chosen; s.section = 'char'; s.lastActivity = Date.now(); });
+      await this.clearChatMessages(chatId);
       const offline = await this.withState(() => Date.now() - (this._data.lastBridgePoll || 0) > BRIDGE_OFFLINE_MS);
       if (offline) {
         const local = respondLocally('', await this.withState(() => this.chat(chatId)));
@@ -805,7 +839,7 @@ export class BridgeHub {
       if (chosen === '18 image generator 💋 🔥') {
         return this.deliver(chatId, '🖼️ <b>18 image generator 💋 🔥</b> на связи. Опишите фото — сгенерирую и пришлю сюда.\nПример: /image рыжая девушка в кафе у окна, вечерний свет', { section: 'char', isHtml: true, mode: 'character', character: chosen });
       }
-      return this.enqueue(chatId, `(приветствие: напиши первой в образе ${chosen})`, { mode: 'character', character: chosen, kind: 'proactive', userMessageId });
+      return this.enqueue(chatId, `(приветствие: напиши первой в образе ${chosen})`, { mode: 'character', character: chosen, kind: 'greeting', start: true });
     }
     if (cmd === '/proactive') {
       const cur = await this.withState(() => this.chat(chatId));
@@ -819,19 +853,20 @@ export class BridgeHub {
     }
 
     if (cmd === '/new' || cmd === '/newchat' || cmd === '/reset') {
+      await this.clearChatMessages(chatId);
       const offline = await this.withState(() => Date.now() - (this._data.lastBridgePoll || 0) > BRIDGE_OFFLINE_MS);
       if (offline) {
-        await this.withState(() => {
-          const s = this.chat(chatId);
-          s.history = []; s.buttonsRegistry = []; s.messageMemory = {}; s.userMessageMemory = {};
-        });
-        return this.deliver(chatId, '🆕 Новый диалог с пустой памятью (локальный режим воркера).', { section: 'char' });
+        return this.deliver(chatId, '🆕 Старые сообщения удалены, память очищена (локальный режим воркера).', { section: 'char' });
       }
       await this.withState(() => {
         const s = this.chat(chatId);
         s.history = []; s.messageMemory = {}; s.userMessageMemory = {};
       });
-      return this.enqueue(chatId, text, { mode: st.mode, character: st.character, kind: 'reset', userMessageId, resetScope: arg.toLowerCase() === 'all' ? 'all' : 'current' });
+      return this.enqueue(chatId, text, {
+        mode: st.mode, character: st.character,
+        kind: st.mode === 'character' && st.character !== '18 image generator 💋 🔥' ? 'greeting' : 'reset', start: true,
+        resetScope: 'all', userMessageId: null,
+      });
     }
     if (cmd === '/lore') {
       const offline = await this.withState(() => Date.now() - (this._data.lastBridgePoll || 0) > BRIDGE_OFFLINE_MS);
