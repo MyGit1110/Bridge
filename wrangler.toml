@@ -1,0 +1,12 @@
+name = "gorod-telegram-bridge"
+main = "worker/worker.js"
+compatibility_date = "2025-04-01"
+
+[durable_objects]
+bindings = [
+  { name = "HUB", class_name = "BridgeHub" }
+]
+
+[[migrations]]
+tag = "v1"
+new_classes = ["BridgeHub"]
