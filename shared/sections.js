@@ -131,7 +131,7 @@ export const HELP_TEXT = [
   '',
   '<b>Разделы:</b>',
   '🗺️ /map — карта, /go &lt;место&gt;, /where, /here',
-  '👥 /people — жители, /info &lt;имя&gt;, /newchar &lt;имя&gt;',
+  '👥 /people — жители, /info &lt;имя&gt;, /newchar [Имя | роль | характер] — создать нового жителя',
   '💬 /dialog &lt;имена&gt;, /join &lt;имя&gt;, /invite &lt;место&gt;, /enddialog',
   '🕒 /time [+N | час | day] — время',
   '🎲 /event [номер] — событие из афиши',
