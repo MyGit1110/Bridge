@@ -7,8 +7,9 @@ bindings = [
   { name = "HUB", class_name = "BridgeHub" }
 ]
 
-
-
 [[migrations]]
 tag = "v1"
-new_sqlite_classes = ["BridgeHub"]
+new_classes = ["BridgeHub"]
+
+[triggers]
+crons = ["*/5 * * * *"]
