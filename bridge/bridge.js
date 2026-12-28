@@ -102,12 +102,22 @@ function shareFileUrl(url) {
   const file = val.split('~').slice(-1)[0];
   return /^[a-zA-Z0-9_-]+\.gz$/.test(file) ? 'https://user.uploads.dev/file/' + file : null;
 }
+function trimRoleInstruction(text) {
+  const t = String(text || '');
+  if (t.length <= 9000) return t;
+  // В карточках ai-character-chat после основного персона часто идут блоки
+  // «Примеры:» / патч-ноуты — они раздувают промт и приведены к middle-out обрезке.
+  const marker = t.search(/\n{2,}Примеры\s*:/);
+  if (marker > 3000) return t.slice(0, marker).trim();
+  const cut = t.slice(0, 6500).lastIndexOf('\n\n');
+  return (cut > 3000 ? t.slice(0, cut) : t.slice(0, 6500)).trim();
+}
 function normalizeCard(raw, fallbackName = '') {
   const c = raw?.addCharacter || raw?.character || raw || {};
   const card = {
     name: String(c.name || fallbackName || 'Персонаж').slice(0, 100),
     roleInstruction: String(c.roleInstruction || ''),
-    description: String(c.description || c.roleInstruction || ''),
+    description: String(c.description || trimRoleInstruction(c.roleInstruction)),
     reminderMessage: String(c.reminderMessage || ''),
     initialMessages: Array.isArray(c.initialMessages) ? c.initialMessages : [],
     customCode: String(c.customCode || ''),
@@ -195,6 +205,15 @@ async function refreshCharacter(name, shareUrl = '') {
   const fresh = await fetchCardFromShareUrl(url);
   fresh.key = cardFileForName(fresh.name);
   return cacheDynamicCard(fresh, url);
+}
+async function updateCharacterFromField(name, rawUrl) {
+  const url = String(rawUrl || '').trim();
+  if (url) cfg.charUrls[name] = url;
+  const card = await refreshCharacter(name, url);
+  addFeed({ kind: 'sys', tag: 'Карточка', text: `🔄 «${card.name}» подтянута из ${shareFileUrl(url || card.shareUrl) || 'gz'}: ${card.roleInstruction.length} симв. описания, ${card.reminderMessage.length} симв. ремайндера, ${card.initialMessages.length} initial, ${card.customCode.length} симв. кода.` });
+  save();
+  renderState();
+  return card;
 }
 
 function clock(st) {
@@ -590,7 +609,7 @@ function formatMessagesText(lines, name) {
 // </MESSAGES> → релевантный лор/память → image note (если упомянуты фото) → reminder → >>> TASK.
 function buildAiCharInstruction(card, { messages, task, withImageNote = false, extraNote = '' }) {
   const name = card.name;
-  const description = cleanCardText(card.roleInstruction || card.description, name);
+  const description = cleanCardText(trimRoleInstruction(card.description || card.roleInstruction), name);
   const initLines = visibleInitialMessages(card).map(m =>
     `[[${m.author === 'ai' ? name : 'System'}]]: ${cleanCardText(m.content, name)}`);
   const reminder = cleanCardText(card.reminderMessage, name);
@@ -1246,18 +1265,40 @@ function deleteFeedItem(id) {
   }
   cfg.feed.splice(idx, 1);
   // Убираем из памяти диалога, чтобы удалённая реплика не уходила модели.
-  const text = String(item.text || '').trim();
+  const text = cleanMemoryText(item.text || '');
   if (text) {
     const st = getWorld(item.chatId || cfg.lastChatId);
     for (const arr of [st.messages, ...Object.values(st.charMessages || {})]) {
       for (let i = arr.length - 1; i >= 0; i--) {
         const line = String(arr[i] || '');
-        if (line === text || line.endsWith(': ' + text) || line.startsWith('Игрок: ') && line.slice(7) === text) arr.splice(i, 1);
+        const content = cleanMemoryText(line.includes(': ') ? line.slice(line.indexOf(': ') + 2) : line);
+        if (content === text) arr.splice(i, 1);
       }
     }
   }
   save();
   renderFeed();
+}
+
+// Удаление из памяти диалога по сообщениям, удалённым в Telegram (задача kind:'forget').
+function applyForget(job) {
+  const st = getWorld(job.chatId);
+  const ids = new Set((job.forget || []).map(f => f.messageId).filter(Boolean));
+  if (ids.size) cfg.feed = cfg.feed.filter(e => !ids.has(e.tgMessageId) && !ids.has(e.tgUserMessageId));
+  for (const f of job.forget || []) {
+    const mode = f.mode || 'city';
+    const hist = getHistory(st, mode, f.character || st.character || '');
+    const u = cleanMemoryText(f.userText || '');
+    const r = cleanMemoryText(f.replyText || '');
+    for (let i = hist.length - 1; i >= 0; i--) {
+      const line = String(hist[i] || '');
+      const text = line.includes(': ') ? line.slice(line.indexOf(': ') + 2) : line;
+      if ((u && text === u) || (r && text === r)) hist.splice(i, 1);
+    }
+  }
+  save();
+  renderFeed();
+  renderState();
 }
 
 function renderState() {
@@ -1308,6 +1349,7 @@ function renderKeyboardPreview(buttons) {
 }
 
 async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
+  if (job.kind === 'forget') { applyForget(job); return; }
   if (generating) {
     pendingJobs.push({ job, options: { isTest, tag } });
     return;
@@ -1614,6 +1656,21 @@ async function init() {
     $('charUrlInput').value = '';
     testMessage('/loadchar ' + url);
   };
+  for (const [name, inputId, btnId] of [
+    ['Кира', 'kiraUrlInput', 'kiraRefreshBtn'],
+    ['София', 'sofiaUrlInput', 'sofiaRefreshBtn'],
+    ['18 image generator 💋 🔥', 'genUrlInput', 'genRefreshBtn'],
+  ]) {
+    const input = $(inputId);
+    input.value = cfg.charUrls[name] || cfg.dynamicCards[name]?.shareUrl || '';
+    $(btnId).onclick = async () => {
+      const btn = $(btnId);
+      btn.disabled = true;
+      try { await updateCharacterFromField(name, input.value.trim()); }
+      catch (e) { addFeed({ kind: 'sys', tag: 'Карточка', text: `⚠️ Не удалось обновить «${name}»: ${e.message || e}` }); }
+      finally { btn.disabled = false; }
+    };
+  }
 
   try {
     world = await (await fetch('src/world/world.json')).json();
