@@ -103,6 +103,16 @@ const SECTIONS = {
       { label: '⬅️ Меню', cmd: '/menu' },
     ],
   },
+  scenario: {
+    title: '🎬 Сценарий',
+    quick: [
+      { label: '💬 Ответ', cmd: '/scenreply' },
+      { label: '🎬 Запустить сценарий', cmd: '/scenrun' },
+      { label: '🎭 Все ответят', cmd: '/scenmulti' },
+      { label: '👥 Участники', cmd: '/scenario participants' },
+      { label: '🏙️ К Городу', cmd: '/city' },
+    ],
+  },
 };
 
 const HELP_TEXT = [
@@ -134,12 +144,16 @@ const HELP_TEXT = [
   '⚡ /initiative, /resetproactive, /proactiveinfo — PROACTIVE ENGINE Софии',
   '',
   '👥 /general [Имя1, Имя2] — общий чат персонажей (личные диалоги хранятся отдельно)',
+  '🎬 /scenario [текст|auto] — сценарный режим: сначала сценарий, затем участники из добавленных персов; /scenadd, /scenstart, /scenrun, /scenreply, /scenmulti, /scenreset',
   'В режиме персонажа любой свободный текст — реплика ему.',
 ].join('\n');
 
 const COMMAND_SECTION = {
   '/city': 'main', '/char': 'char', '/who': 'char', '/auto': 'char', '/proactive': 'char',
   '/general': 'char', '/group': 'char', '/общий': 'char',
+  '/scenario': 'scenario', '/сценарий': 'scenario', '/scene': 'scenario',
+  '/scenadd': 'scenario', '/scenstart': 'scenario', '/scenrun': 'scenario',
+  '/scenreply': 'scenario', '/scenmulti': 'scenario', '/scenreset': 'scenario',
   '/image': 'char', '/photo': 'char', '/img': 'char', '/prompt': 'char', '/view': 'char',
   '/initiative': 'char', '/resetproactive': 'char', '/proactiveinfo': 'char',
   '/new': 'char', '/newchat': 'char', '/reset': 'char', '/lore': 'char',
@@ -281,6 +295,7 @@ const KEYWORD_SECTIONS = [
 ];
 function detectSection(commandText, responseText = '', currentSection = 'main', mode = 'city') {
   if (mode === 'character') return 'char';
+  if (mode === 'scenario') return 'scenario';
   const cmd = normalizeCommand(commandText);
   if (cmd === '/section') {
     const s = commandArg(commandText).toLowerCase();
@@ -311,6 +326,43 @@ function dedupeButtons(buttons) {
   return out;
 }
 function deriveButtons({ section = 'main', text = '', state = {}, extraButtons = [], mode = 'city', character = '' } = {}) {
+  if (mode === 'scenario') {
+    const stage = state.stage || 'scenario';
+    const participants = Array.isArray(state.participants) ? state.participants : [];
+    const candidates = Array.isArray(state.candidates) ? state.candidates : [];
+    const buttons = [];
+    if (stage === 'scenario') {
+      buttons.push(
+        { label: '🎲 Придумать сценарий', cmd: '/scenario auto' },
+        { label: '✏️ Ввести свой', cmd: '/scenario' },
+        { label: '🏙️ К Городу', cmd: '/city' },
+        { label: '🔄 Меню', cmd: '/menu' },
+      );
+    } else if (stage === 'participants') {
+      for (const name of candidates.slice(0, 6)) {
+        buttons.push({ label: (participants.includes(name) ? '✅ ' : '➕ ') + name, cmd: '/scenadd ' + name });
+      }
+      buttons.push(
+        { label: '✅ Начать сценарий', cmd: '/scenstart' },
+        { label: '✏️ Сменить сценарий', cmd: '/scenario' },
+        { label: '🏙️ К Городу', cmd: '/city' },
+        { label: '🔄 Меню', cmd: '/menu' },
+      );
+    } else {
+      buttons.push(
+        ...(extraButtons || []).slice(0, 2),
+        { label: '💬 Ответ', cmd: '/scenreply' },
+        { label: '🎬 Запустить сценарий', cmd: '/scenrun' },
+        { label: '🎭 Все ответят', cmd: '/scenmulti' },
+        { label: '👥 Участники', cmd: '/scenario participants' },
+        { label: '✏️ Сменить сценарий', cmd: '/scenario' },
+        { label: '🆕 С начала', cmd: '/new' },
+        { label: '🏙️ К Городу', cmd: '/city' },
+        { label: '🔄 Меню', cmd: '/menu' },
+      );
+    }
+    return dedupeButtons(buttons).slice(0, 10);
+  }
   if (mode === 'general') {
     const buttons = [
       ...(extraButtons || []).slice(0, 4),
