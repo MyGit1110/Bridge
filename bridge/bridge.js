@@ -22,6 +22,7 @@ try {
 } catch (e) {}
 
 let world = { locations: [], people: [], events: [] };
+let backgroundCast = { global_reminder: '', characters: [] };
 let lore = { locations: '', people: '', events: '' };
 const characterCards = {};
 let pollAbort = null;
@@ -93,6 +94,8 @@ const GENERAL_CMDS = new Set([
   '/genremove', '/gendel', '/убрать',
   '/genactive', '/genon', '/активен',
   '/genpassive', '/genoff', '/пассивен',
+  '/create', '/gencreate', '/создать', '/персонаж',
+  '/background', '/bg', '/фон', '/cast',
 ]);
 function generalNormalize(st) {
   if (!Array.isArray(st.generalParticipants) || !st.generalParticipants.length) st.generalParticipants = ['Кира', 'София'];
@@ -131,6 +134,46 @@ function generalButtonState(st) {
     generalCandidates: generalCandidates(st),
   };
 }
+function createFromBackground(st, name) {
+  const entry = findBackground(name);
+  const realName = entry ? entry.name : String(name || '').trim().replace(/^@/, '');
+  if (!realName) return null;
+  generalNormalize(st);
+  if (entry) {
+    const card = backgroundCardFor(entry);
+    cfg.dynamicCards[card.name] = { card, fetchedAt: Date.now() + CARD_TTL_MS, shareUrl: '' };
+    characterCards[card.name] = card;
+    save();
+  }
+  if (!st.generalParticipants.some(p => p.toLowerCase() === realName.toLowerCase())) {
+    st.generalParticipants.push(realName);
+    if (st.generalParticipants.length > 8) st.generalParticipants = st.generalParticipants.slice(-8);
+  }
+  if (!st.generalActive.some(p => p.toLowerCase() === realName.toLowerCase())) st.generalActive.push(realName);
+  return { name: realName, entry };
+}
+function backgroundListText() {
+  const list = backgroundCast.characters || [];
+  if (!list.length) return 'Фоновый состав не загружен.';
+  return `🎭 Фоновые персонажи (${list.length}) — участвуют в сцене и сюжете, но не говорят, пока не созданы командой /create Имя:\n`
+    + list.map(c => `• ${c.name}${c.role ? ' — ' + c.role : ''}`).join('\n')
+    + '\n\n/create Имя — создать из них полноценного персонажа для диалога; /background Имя — карточка.';
+}
+function backgroundCardText(name) {
+  const c = findBackground(name);
+  if (!c) return `Фоновый персонаж «${name}» не найден. /background — список.`;
+  return [
+    `🎭 ${c.name}${c.age ? ', ' + c.age : ''}`,
+    c.role ? `Роль: ${c.role}` : '',
+    c.bio || '',
+    c.personality ? `Характер: ${c.personality}` : '',
+    c.speech_style ? `Стиль речи: ${c.speech_style}` : '',
+    c.goals?.length ? `Цели: ${c.goals.join('; ')}` : '',
+    c.relationships ? `Отношения: ${c.relationships}` : '',
+    c.locations && Object.keys(c.locations).length ? `Локации: ${Object.keys(c.locations).join(', ')}` : '',
+    '', 'Чтобы начать диалог: /create ' + c.name,
+  ].filter(Boolean).join('\n');
+}
 function generalRosterText(st) {
   generalNormalize(st);
   const active = st.generalActive, passive = generalPassiveNames(st);
@@ -150,6 +193,22 @@ function generalApplyCommand(st, cmd, arg) {
   generalNormalize(st);
   const names = String(arg || '').trim().split(/[,;\n]|\s+и\s+/i)
     .map(s => s.replace(/^@/, '').trim()).filter(Boolean);
+  if (['/background', '/bg', '/фон', '/cast'].includes(cmd)) {
+    return arg.trim() ? backgroundCardText(arg.trim()) : backgroundListText();
+  }
+  if (['/create', '/gencreate', '/создать', '/персонаж'].includes(cmd)) {
+    if (!names.length) return 'Укажите имя фонового персонажа: /create Катя Римова. Список — /background.';
+    const created = [];
+    for (const n of names) {
+      const res = createFromBackground(st, n);
+      if (res) created.push(res.name);
+    }
+    st.mode = 'general';
+    st.lastResponse = created.length
+      ? `✅ Создан${created.length > 1 ? 'ы' : ''} персонаж${created.length > 1 ? 'и' : ''}: ${created.join(', ')}. Теперь участвуют в общем чате и отвечают; /char Имя — личный чат.\n\n${generalRosterText(st)}`
+      : `Не удалось создать персонажа. /background — список фоновых персонажей.`;
+    return st.lastResponse;
+  }
   const find = q => st.generalParticipants.find(p => p.toLowerCase() === q.toLowerCase())
     || allPeople(st).map(p => typeof p === 'string' ? p : p?.name)
       .find(p => p && p.toLowerCase() === q.toLowerCase());
@@ -172,7 +231,8 @@ function generalApplyCommand(st, cmd, arg) {
     const added = [];
     for (const n of names) {
       if (st.generalParticipants.length >= 8) break;
-      const real = String(find(n) || n);
+      const created = findBackground(n) ? createFromBackground(st, n) : null;
+      const real = created?.name || String(find(n) || n);
       if (!st.generalParticipants.some(p => p.toLowerCase() === real.toLowerCase())) {
         st.generalParticipants.push(real);
         st.generalActive.push(real);
@@ -304,6 +364,57 @@ const CARD_FETCH_TIMEOUT_MS = 9000;
 function cardFileForName(name) {
   return /кира/i.test(name) ? 'kira' : /софи/i.test(name) ? 'sofia' : 'image-generator';
 }
+function findBackground(name) {
+  const q = String(name || '').trim().toLowerCase();
+  if (!q) return null;
+  return (backgroundCast.characters || []).find(c =>
+    c.name.toLowerCase() === q || c.name.toLowerCase() === q.replace(/^@/, '')) || null;
+}
+function backgroundCardFor(entry) {
+  const name = entry.name;
+  const parts = [
+    entry.age ? `Возраст: ${entry.age}` : '',
+    entry.role ? `Роль: ${entry.role}` : '',
+    entry.bio || '',
+    entry.personality ? `Характер: ${entry.personality}` : '',
+    entry.sex_type ? `Тип: ${entry.sex_type}` : '',
+    entry.speech_style ? `Стиль речи: ${entry.speech_style}` : '',
+    entry.speech_examples?.length ? `Примеры речи: ${entry.speech_examples.slice(0, 3).join(' | ')}` : '',
+    entry.goals?.length ? `Цели: ${entry.goals.join('; ')}` : '',
+    entry.scenarios?.length ? `Сценарии: ${entry.scenarios.slice(0, 4).join('; ')}` : '',
+    entry.relationships ? `Отношения: ${entry.relationships}` : '',
+  ].filter(Boolean).join('\n');
+  const reminder = [backgroundCast.global_reminder, entry.reminder].filter(Boolean).join('\n');
+  return normalizeCard({
+    name, description: parts, roleInstruction: parts, reminderMessage: reminder,
+    imagePromptPrefix: entry.visual_prompt ? entry.visual_prompt + ' ' : '',
+    quick: [['🖼️ Фото', '/image селфи']],
+  }, name);
+}
+function backgroundBlock(st, limit = 7) {
+  const list = backgroundCast.characters || [];
+  if (!list.length) return '';
+  const place = String(st?.place || '').toLowerCase();
+  const recent = (st?.messages || []).slice(-8).join(' ').toLowerCase();
+  const scored = list.map(c => {
+    let score = 0;
+    for (const [loc, w] of Object.entries(c.locations || {})) {
+      if (place.includes(loc.toLowerCase()) || loc.toLowerCase().includes(place)) score += Number(w) || 0;
+    }
+    for (const key of c.name.split(/\s+/)) {
+      if (key.length > 3 && recent.includes(key.toLowerCase())) score += 0.5;
+    }
+    return { c, score };
+  }).sort((a, b) => b.score - a.score);
+  const chosen = (scored.some(x => x.score > 0) ? scored.filter(x => x.score > 0) : scored).slice(0, limit);
+  const lines = chosen.map(({ c }) => `- ${c.name}${c.age ? ', ' + c.age : ''}${c.role ? ' — ' + c.role : ''}: ${String(c.bio || '').replace(/\s+/g, ' ').slice(0, 140)}`);
+  return [
+    '<BACKGROUND CAST (фоновые персонажи участвуют в сцене и сюжете, но НЕ говорят и не отвечают на реплики, пока не созданы персонажем через /create Имя)>',
+    ...lines,
+    backgroundCast.global_reminder ? `GLOBAL REMINDER: ${backgroundCast.global_reminder.replace(/\s+/g, ' ').trim()}` : '',
+    '</BACKGROUND CAST>',
+  ].filter(Boolean).join('\n');
+}
 function shareFileUrl(url) {
   const m = String(url || '').match(/[?&](?:data|char)=([^&#]+)/);
   if (!m) return null;
@@ -386,11 +497,26 @@ async function getCharacter(name, { force = false } = {}) {
     characterCards[key] = cached.card;
     return cached.card;
   }
+  const bg = findBackground(key);
+  if (bg && !force) {
+    const card = backgroundCardFor(bg);
+    characterCards[key] = card;
+    return card;
+  }
+  const known = /^(кира|софия|18 image generator|18 image generator 💋 🔥|image generator|генератор|img|image)$/i.test(key);
   if (!characterCards[key]) {
-    const file = cardFileForName(key);
-    const data = await (await fetch(`src/characters/${file}.json`)).json();
-    data.key = file;
-    characterCards[key] = data;
+    if (!known) {
+      characterCards[key] = normalizeCard({
+        name: key,
+        description: `${key} — житель/участник сцены в городе. Говорит коротко и естественно на русском, в своей роли, не подражая другим персонажам.`,
+        reminderMessage: backgroundCast.global_reminder || '',
+      }, key);
+    } else {
+      const file = cardFileForName(key);
+      const data = await (await fetch(`src/characters/${file}.json`)).json();
+      data.key = file;
+      characterCards[key] = data;
+    }
   }
   const local = characterCards[key];
   const url = cached?.shareUrl || cfg.charUrls[key] || local.shareUrl || '';
@@ -709,7 +835,9 @@ async function narrate(st, userText, ctx, { short = false } = {}) {
     const extra = relevant.length
       ? '<ПЕРСОНЫ В ХОДЕ>\n' + relevant.map(p => `- ${p.name} — ${p.role || 'житель'}; ${p.trait || ''}; встречи: ${p.meet || ''}`).join('\n') + '\n</ПЕРСОНЫ В ХОДЕ>\n'
       : '';
-    const build = () => staticPrefix(st, history) + '\n' + stateBlock(st, userText, ctx, extra)
+    const bg = backgroundBlock(st, 5);
+    const extraAll = [extra.trim(), bg].filter(Boolean).join('\n') + (bg ? '\n' : '');
+    const build = () => staticPrefix(st, history) + '\n' + stateBlock(st, userText, ctx, extraAll)
       + (short ? 'Ответ Города (одно-два коротких предложения, без вопросов):' : 'Ответ Города (2–3 предложения):');
     let instruction = build();
     while (meta.countTokens(instruction) > budget && history.length > 2) {
@@ -1527,6 +1655,7 @@ async function buildGeneralResponse(st, userText, job) {
     const loreLine = loreMessageForThread();
     const cityContext = cityContextForGeneral(st);
     const cityBlock = cityContext ? `<CITY CONTEXT> (текущая ситуация в городе — используй, если уместно; не выдумывай новых фактов и не меняй место/время)\n${cityContext}\n</CITY CONTEXT>` : '';
+    const bgBlock = backgroundBlock(st, 6);
     const rosterBlock = `<PARTICIPANTS>\n🗣 Активные (участвуют в разговоре, знают общий контекст): ${active.join(', ')}\n${passive.length ? '👀 Пассивные (присутствуют в сцене, но молчат и не осведомлены о том, что не было сказано вслух): ' + passive.join(', ') : ''}\n</PARTICIPANTS>`;
     const task = needTag ? imageTagTask(speaker, shownUser, { strict })
       : `Your task is to write the next 1–2 messages in this chat as ${speaker.name} only. Stay in character, address the player and other participants naturally, do not write for the player or for other characters, and do not answer commands. Use <CITY CONTEXT> as the current place, time and recent city events when relevant, without inventing new city facts. If neither the chat history, the city context nor the player's message gives enough context to reply, ask the player briefly for context (what's happening / what to talk about) in character instead of making things up.`
@@ -1538,6 +1667,7 @@ async function buildGeneralResponse(st, userText, job) {
       ...descLines,
       '\n---\n',
       cityBlock,
+      bgBlock,
       rosterBlock,
       'The messages so far:', '', '<MESSAGES>', formatMessagesText([...(loreLine ? [loreLine] : []), ...msgs], speaker.name), '</MESSAGES>',
       '', needTag ? IMAGE_MENTION_NOTE : '',
@@ -2131,14 +2261,22 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
         st.lastResponse = generalApplyCommand(st, cmd, arg);
         replyTag = 'Общий чат · участники';
       } else {
-        resp = await buildGeneralResponse(st, userText, job);
-        st.character = resp.card.name;
-        st.lastResponse = resp.text;
-        replyTag = `Общий чат · ${resp.card.name}`;
-        sender = resp.card.name;
-        senderLabel = `👥 Общий чат · ${resp.card.name}` + (resp.promoted ? ' ✨ активен' : '');
-        info = resp.info;
-        photo = resp.photo;
+        const bgMention = (backgroundCast.characters || []).find(c =>
+          new RegExp('(?:^|[\\s@])' + escapeRe(c.name) + '(?![\\p{L}\\d_])', 'iu').test(String(userText))
+          && !st.generalParticipants.some(p => p.toLowerCase() === c.name.toLowerCase()));
+        if (bgMention) {
+          st.lastResponse = `🎭 ${bgMention.name} — фоновый персонаж: участвует в сцене и сюжете, но пока не говорит.\nЧтобы начать диалог, создайте персонажа: /create ${bgMention.name}`;
+          replyTag = 'Общий чат · фон';
+        } else {
+          resp = await buildGeneralResponse(st, userText, job);
+          st.character = resp.card.name;
+          st.lastResponse = resp.text;
+          replyTag = `Общий чат · ${resp.card.name}`;
+          sender = resp.card.name;
+          senderLabel = `👥 Общий чат · ${resp.card.name}` + (resp.promoted ? ' ✨ активен' : '');
+          info = resp.info;
+          photo = resp.photo;
+        }
       }
       st.section = 'char';
       buttons = deriveButtons({ section: 'char', mode: 'general', text: st.lastResponse, state: generalButtonState(st) });
@@ -2495,6 +2633,11 @@ async function init() {
   } catch (e) {
     console.error('world.json load failed', e);
     setStatus('err', 'не загрузился мир');
+  }
+  try {
+    backgroundCast = await (await fetch('src/world/background-cast.json')).json();
+  } catch (e) {
+    console.warn('background-cast.json load failed', e);
   }
   lore.locations = world.locations.map(l => `- ${l.name}: ${String(l.info || '').replace(/\s+/g, ' ').slice(0, 70)}`).join('\n');
   lore.people = world.people.slice(0, 45).map(p => `- ${p.name} — ${p.role || 'житель'}${p.trait ? '; ' + p.trait : ''}`).join('\n')
