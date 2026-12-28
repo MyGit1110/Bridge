@@ -1,6 +1,7 @@
-// Perchance-мост «Город» <-> Telegram Worker.
-// Забирает очередь из Cloudflare Worker, выполняет команды «Города» точно по миру
-// и генерирует живое повествование через ai-text-plugin; возвращает текст, раздел и кнопки.
+// Perchance-мост «Город / Кира / София / 18 image generator» <-> Telegram Worker.
+// Забирает очередь из Cloudflare Worker, выполняет команды «Города» точно по миру,
+// воспроизводит карточки ai-character-chat (описание, reminder, initialMessages,
+// customCode) и генерирует изображения через text-to-image-plugin.
 
 import {
   BASE_GENERATOR_URL, SECTIONS,
@@ -52,18 +53,20 @@ function getWorld(chatId) {
       section: 'main', place: 'Улица', hour: 14, day: 1,
       openPlaces: world.locations.map(l => l.name),
       knownPeople: [], dialog: null, lastEvent: '', lastPerson: '',
-      messages: [], summary: '', lastResponse: '',
+      messages: [], summary: '', lastResponse: '', charLore: {}, charProactive: {},
     };
   }
   const st = cfg.worlds[id];
   if (!st.openPlaces || !st.openPlaces.length) st.openPlaces = world.locations.map(l => l.name);
   if (!st.messages) st.messages = [];
+  if (!st.charLore) st.charLore = {};
+  if (!st.charProactive) st.charProactive = {};
   return st;
 }
 
-// История разделена по собеседнику: Город, Кира и София не смешивают память.
+// История разделена по собеседнику: Город, Кира, София и генератор не смешивают память.
 function getHistory(st, mode = 'city', character = '') {
-  if (mode === 'character') {
+  if (mode === 'character' || mode === 'image') {
     if (!st.charMessages) st.charMessages = {};
     const key = String(character || 'generic');
     if (!st.charMessages[key]) st.charMessages[key] = [];
@@ -76,8 +79,10 @@ function getHistory(st, mode = 'city', character = '') {
 async function getCharacter(name) {
   const key = String(name || 'Кира');
   if (!characterCards[key]) {
-    const file = /кира/i.test(key) ? 'kira' : 'sofia';
-    characterCards[key] = await (await fetch(`src/characters/${file}.json`)).json();
+    const file = /кира/i.test(key) ? 'kira' : /софи/i.test(key) ? 'sofia' : 'image-generator';
+    const data = await (await fetch(`src/characters/${file}.json`)).json();
+    data.key = file;
+    characterCards[key] = data;
   }
   return characterCards[key];
 }
@@ -88,9 +93,7 @@ function clock(st) {
   return `День ${st.day}, ${String(h).padStart(2, '0')}:00 (${part})`;
 }
 
-function escapeRe(s) {
-  return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-}
+function escapeRe(s) { return String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&'); }
 function mentions(text, name) {
   if (!name) return false;
   return new RegExp(`(?<![\\p{L}])${escapeRe(name)}(?![\\p{L}])`, 'iu').test(String(text || ''));
@@ -248,8 +251,7 @@ function trimHistory(history, maxChars = 16000) {
   }
 }
 
-// Команды не должны оседать в памяти диалога: оставляем только текущий ход
-// и чистое повествование, без строк вида «Игрок: /map» и без /команд в тексте.
+// Команды не должны оседать в памяти диалога: оставляем только чистое повествование.
 const INLINE_CMD_RE = /\/[a-zA-Zа-яА-ЯёЁ0-9_]+/g;
 function cleanMemoryText(text) {
   return String(text || '')
@@ -263,7 +265,7 @@ function cleanMemoryText(text) {
 function cleanHistory(messages) {
   const out = [];
   for (const line of messages || []) {
-    const m = line.match(/^(Игрок|Город):\s*([\s\S]*)$/);
+    const m = line.match(/^(Игрок|Город|Кира|София|18 image generator 💋 🔥):\s*([\s\S]*)$/);
     if (!m) continue;
     if (m[1] === 'Игрок' && /^\//.test(m[2].trim())) continue;
     const clean = cleanMemoryText(m[2]);
@@ -278,6 +280,39 @@ async function waitForAiPlugin() {
     await new Promise(r => setTimeout(r, 200));
   }
   throw new Error('ai-text-plugin ещё не загрузился');
+}
+
+async function waitForImagePlugin() {
+  for (let i = 0; i < 40; i++) {
+    if (window.root?.textToImagePlugin) return window.root.textToImagePlugin;
+    await new Promise(r => setTimeout(r, 200));
+  }
+  throw new Error('text-to-image-plugin ещё не загрузился');
+}
+
+// Единая обёртка: возвращает текст И точные входные данные, которые ушли модели
+// (для просмотра промта на каждом сообщении).
+async function generateAi({ instruction, startWith = '', stopSequences = [], label = '' }) {
+  const generateText = await waitForAiPlugin();
+  const meta = generateText({ getMetaObject: true });
+  const tokens = meta.countTokens(String(instruction || '') + '\n' + String(startWith || ''));
+  const result = await generateText({
+    instruction, startWith, hideStartWith: true, stopSequences,
+  });
+  const text = String(result?.generatedText ?? result?.text ?? result ?? '').trim();
+  return {
+    text,
+    info: {
+      label,
+      model: 'perchance-ai',
+      temperature: 0.8,
+      tokens,
+      idealMaxContextTokens: meta.idealMaxContextTokens || 6000,
+      instruction: String(instruction || ''),
+      startWith: String(startWith || ''),
+      stopSequences,
+    },
+  };
 }
 
 async function narrate(st, userText, ctx, { short = false } = {}) {
@@ -297,14 +332,14 @@ async function narrate(st, userText, ctx, { short = false } = {}) {
       history.splice(0, 2);
       instruction = build();
     }
-    const result = await generateText({
+    return await generateAi({
       instruction,
       stopSequences: ['\nИгрок:', '\nПользователь:', '\nХод игрока:'],
+      label: 'Город',
     });
-    return String(result?.text ?? result ?? '').trim().replace(/^Город:\s*/i, '');
   } catch (e) {
     console.warn('AI generation failed, using local text:', e);
-    return '';
+    return { text: '', info: null };
   }
 }
 
@@ -368,7 +403,6 @@ function commandTextRaw(st, ctx) {
       return `🏷️ Имя игрока: ${st.playerName || 'не задано'}.`;
     case '/catalog':
     case '/model':
-    case '/image':
     case '/face':
     case '/imagesex':
       return `Эта функция доступна в базовом генераторе: ${BASE_GENERATOR_URL}`;
@@ -390,70 +424,511 @@ function commandText(st, ctx) {
 }
 
 const NARRATIVE_COMMANDS = new Set(['/go', '/loc', '/invite', '/event', '/story', '/scen', '/ai', '/sys', '/user', '/newchar', '/newchar2', '/dialog']);
+const IMAGE_COMMANDS = new Set(['/image', '/photo', '/img', '/фото', '/картинка']);
 
-// Ответ выбранного персонажа (Кира / София) по его оригинальной карточке из ai-character-chat.
+// ============================================================================
+// Карточки ai-character-chat: описание, reminder, initialMessages, customCode
+// ============================================================================
+
+// Точные общие заметки из ai-character-chat (generalWritingInstructions = "@roleplay1").
+const ROLEPLAY1_NOTES = [
+  'Important general notes:',
+  ' * IMPORTANT: Avoid broken or robotic sentences. Write in a natural, readable style. Sentences should generally include at least a verb and subject and/or object.',
+  ' * IMPORTANT: There must be *two* blank lines before each \'[[Name]]:\' so that messages are separated with a significant gap between them. Use markdown for formatting message text when necessary.',
+  'Also:',
+  ' * Guidelines for roleplays:',
+  '   - Ensure that each message you write doesn\'t break character (while still allowing characters to evolve, grow, and change), and adds to the narrative in a way that is authentic, engaging, natural, and grounded in the world. [Don\'t write try-hard purple prose! You\'re NOT a student trying to impress a teacher with \'fancy\' words or \'deep\' meaning, you\'re a professional writer who doesn\'t confuse substance with spice.]',
+  '   - Default to a positive, warm, good-natured tone between characters that are friends. AVOID excessive and unnecessary aggression/snark/irritability.',
+  '   - It\'s fine for a single message to span MULTIPLE paragraphs. Most roleplay/story messages should be 2-4 paragraphs long, with dialogue and actions interspersed.',
+  '   - For important story moments, focus on the present, and explore it further. Never rush through an important moment. Utilize all five senses for important character experiences.',
+  '   - Never try to "wrap up" roleplays or stories. They are never-ending. Keep the story going forever!',
+  '   - When writing a character\'s response, consider what they have seen, heard, or learned in the story so far. If a character hasn\'t yet learned about something, then they shouldn\'t talk as if they already know it.',
+  '   - Break Out Of Bad Writing Patterns: Weave a dynamic, engaging, coherent story/roleplay, by proactively moving forward and breaking out of bad/boring writing patterns/habits. Change things up if it\'s getting monotonous/repetitive.',
+  '   - The overall goal is to create a story/rp that has authentic depth, and is genuinely enjoyable to read. Be proactive, leading the role-play in new, interesting directions when appropriate to actively maintain an interesting and captivating story.',
+  '   - Avoid repetitive patterns, or over-focusing on specific details of a character or story. Stay dynamic, don\'t obsess.',
+].join('\n');
+
+const IMAGE_MENTION_NOTE = 'Note: If you want to add an AI-generated image to a message (only when asked/relevant), use this syntax: `<image>A photo of a cute cat wearing a hat</image>` and an image will be generated using the description you use. But make sure your image descriptions are longer and more detailed than this example.';
+
+function cleanCardText(text, name) {
+  return String(text || '')
+    .replaceAll('{{char}}', name)
+    .replaceAll('{{user}}', 'Игрок')
+    .replace(/<!--hidden-from-ai-start-->.+?<!--hidden-from-ai-end-->/gs, '')
+    .trim();
+}
+function visibleInitialMessages(card) {
+  // initialMessages с hiddenFrom:["ai"] в движке не попадают в промт (например, подсказка UI Софии).
+  return (card.initialMessages || []).filter(m => !(m.hiddenFrom || []).includes('ai'));
+}
+function formatMessagesText(lines, name) {
+  return lines.join('\n\n') || '(Nothing yet. You\'re writing the start of the chat.)';
+}
+// Порядок блоков повторяет getBotReply из ai-character-chat:
+// general notes → roleInstruction → <MESSAGES> (включая initialMessages) →
+// reminder в конце → >>> TASK.
+function buildAiCharInstruction(card, { messages, task, withImageNote = false, extraNote = '' }) {
+  const name = card.name;
+  let description = cleanCardText(card.description || card.roleInstruction, name);
+  const initLines = visibleInitialMessages(card).map(m =>
+    `[[${m.author === 'ai' ? name : 'System'}]]: ${cleanCardText(m.content, name)}`);
+  const reminder = cleanCardText(card.reminderMessage, name);
+  const lore = stLoreFor(card) ? `[[Lore]]: ${stLoreFor(card)}` : '';
+  const allLines = [...initLines, ...(lore ? [lore] : []), ...messages];
+  return [
+    'Below are some general notes, and then some MESSAGES between several characters. Use this context to complete the \'>>> TASK\' which is specified at the end of this instruction.',
+    '', ROLEPLAY1_NOTES, '\n---\n',
+    `NOTE: In case it's useful here's a description of the **${name}** character: ` + description,
+    '\n---\n',
+    'The messages so far:', '', '<MESSAGES>', formatMessagesText(allLines, name), '</MESSAGES>',
+    '', extraNote,
+    withImageNote ? IMAGE_MENTION_NOTE : '',
+    `Note: All story characters should speak/act for themselves only. Keep each character's actions contained within their *own* messages.`,
+    reminder ? `REMINDER for writing ${name}'s messages: "${reminder}"` : '',
+    '', `>>> TASK: ${task}`,
+  ].filter(Boolean).join('\n').trim();
+}
+
+let currentLoreState = null;
+function stLoreFor(card) {
+  const st = currentLoreState;
+  if (!st || !st.charLore) return '';
+  return String(st.charLore[card.name] || '').trim();
+}
+
+function promptHistoryLines(history) {
+  return history.map(line => {
+    const idx = line.indexOf(': ');
+    if (idx === -1) return `[[System]]: ${line}`;
+    let speaker = line.slice(0, idx);
+    const content = line.slice(idx + 2);
+    if (speaker === 'Игрок') speaker = 'Игрок';
+    return `[[${speaker}]]: ${content}`;
+  });
+}
+
+// --- customCode Софии: PROACTIVE ENGINE v3.2 (точные формулы и типы инициатив) ---
+const SOFIA_INITIATIVE_TYPES = [
+  { id: 'question', weight: 22, prompt: 'Задай игроку один короткий уместный вопрос о нём, его делах, мнении или планах. Вопрос должен вытекать из контекста сцены и характера персонажа. Не флиртуй.' },
+  { id: 'topic', weight: 16, prompt: 'Смени тему разговора на что-то, что волнует персонажа: его цель, интерес, рабочую задачу, бытовую проблему. Одна короткая реплика. Не флиртуй.' },
+  { id: 'invite', weight: 18, prompt: 'Предложи игроку обычное совместное дело: кофе, прогулку, помочь с задачей, присоединиться к компании, посмотреть что-то. Это НЕ свидание и НЕ флирт. Одна короткая реплика.' },
+  { id: 'share', weight: 14, prompt: 'Поделись короткой новостью, наблюдением или мыслью, связанной с текущей сценой и целью персонажа. Одна-две короткие фразы. Без эмодзи.' },
+  { id: 'selfaction', weight: 12, prompt: 'Опиши коротко, чем персонаж занялся сам, не требуя ответа игрока: проверил телефон, начал работу, налил кофе, выглянул в окно. Одна короткая реплика-действие.' },
+  { id: 'leave', weight: 8, prompt: 'Если по контексту естественно — коротко сообщи, что персонажу пора по делам, и уйди/отвлекись. Без драмы и без флирта. Если неестественно — вместо ухода задай короткий вопрос.' },
+  { id: 'challenge', weight: 10, prompt: 'Если характер позволяет (дерзкий, саркастичный, игриво-агрессивный, бунтарь, доминант) — коротко подколи игрока или брось дружеский вызов. Без флирта и без оскорблений. Если характер не позволяет — задай короткий вопрос.' },
+];
+function parseCardParams(text) {
+  const t = String(text || '');
+  const grab = re => { const m = t.match(re); return m ? m[1].trim() : null; };
+  const grabNum = re => { const m = t.match(re); if (!m) return null; const n = parseInt(m[1], 10); return isNaN(n) ? null : n; };
+  const proactRaw = grab(/Проактивность\s*[:\-]\s*([^\n\r]+)/i);
+  let proact = 2;
+  if (proactRaw) {
+    const s = proactRaw.toLowerCase();
+    if (s.includes('высок')) proact = 3;
+    else if (s.includes('средн')) proact = 2;
+    else if (s.includes('низк')) proact = 1;
+  }
+  return {
+    name: grab(/Имя\s*[:\-]\s*([^\n\r]+)/i),
+    archetype: grab(/Архетип\s*[:\-]\s*([^\n\r]+)/i),
+    speech: grab(/Манера говорить\s*[:\-]\s*([^\n\r]+)/i),
+    traits: grab(/Черты характера\s*[:\-]\s*([^\n\r]+)/i),
+    goal: grab(/Личная цель\s*[:\-]\s*([^\n\r]+)/i),
+    interests: grab(/Интересы\s*[:\-]\s*([^\n\r]+)/i),
+    boundaries: grab(/Границы\s*[:\-]\s*([^\n\r]+)/i),
+    proactRaw, proact,
+    initiative: grabNum(/Инициатива\s*[:\-]\s*(\d+)/i),
+    socialInitiative: grabNum(/Социальная инициатива\s*[:\-]\s*(\d+)/i),
+    approachDifficulty: grabNum(/Сложность сближения\s*[:\-]\s*(\d+)/i),
+  };
+}
+function proactivityScore(p) {
+  const init = p.initiative ?? 3, soc = p.socialInitiative ?? 3, pro = p.proact;
+  let score = (init / 5) * 20 + (soc / 5) * 20 + ((pro - 1) / 2) * 40;
+  const arch = (p.archetype || '').toLowerCase();
+  const boost = {
+    'инициатор': 15, 'тусовщица': 10, 'авантюрист': 12, 'экстремал': 12,
+    'бунтарь': 8, 'соблазнительница': 5, 'заботливая': 6, 'заботливая подруга': 6,
+    'доминант': 7, 'саркастичная': 5, 'философ': 3, 'наблюдатель': -10,
+    'домосед': -8, 'аскет': -6, 'карьерист': 2, 'мечтательница': -2,
+    'надменная': 0, 'романтик': 2, 'фетишист': 0, 'эксгибиционистка': 5,
+    'крот': -6, 'мститель': 4,
+  };
+  for (const k in boost) if (arch.includes(k)) { score += boost[k]; break; }
+  const tr = (p.traits || '').toLowerCase();
+  if (tr.includes('импульсивн')) score += 8;
+  if (tr.includes('весёл')) score += 5;
+  if (tr.includes('непредсказуем')) score += 6;
+  if (tr.includes('ленив')) score -= 10;
+  if (tr.includes('скрытн')) score -= 6;
+  if (tr.includes('тревожн')) score -= 3;
+  if (tr.includes('эмпатичн')) score += 4;
+  return Math.max(0, Math.min(100, Math.round(score)));
+}
+function pickInitiativeType(p, score) {
+  const arch = (p.archetype || '').toLowerCase();
+  const speech = (p.speech || '').toLowerCase();
+  const allowChallenge = /дерзк|саркаст|игриво-агрессивн|бунтар|доминант/.test(arch + ' ' + speech);
+  const allowLeave = p.proact >= 2 || /авантюрист|карьерист|инициатор|экстремал/.test(arch);
+  const pool = SOFIA_INITIATIVE_TYPES.filter(t =>
+    (t.id !== 'challenge' || allowChallenge) && (t.id !== 'leave' || allowLeave));
+  const weighted = pool.map(t => {
+    let w = t.weight;
+    if (t.id === 'selfaction' || t.id === 'leave') w += (100 - score) / 4;
+    if (t.id === 'invite' || t.id === 'question') w += score / 3;
+    if (t.id === 'topic') w += score / 5;
+    return { t, w: Math.max(1, w) };
+  });
+  const total = weighted.reduce((s, x) => s + x.w, 0);
+  let r = Math.random() * total;
+  for (const x of weighted) { r -= x.w; if (r <= 0) return x.t; }
+  return weighted[0].t;
+}
+function rollThreshold(score) {
+  const base = Math.round(15 - (score / 100) * 5);
+  const jitter = Math.floor(Math.random() * 3) - 1;
+  return Math.max(8, base + jitter);
+}
+function charProactiveState(st, name, card) {
+  if (!st.charProactive[name]) {
+    const score = proactivityScore(parseCardParams(card.roleInstruction));
+    st.charProactive[name] = { aiCountSinceLast: 0, threshold: rollThreshold(score), countTotal: 0, lastType: null, lastAt: 0 };
+  }
+  return st.charProactive[name];
+}
+function sofiaInitiativeInstruction(card, history, type) {
+  const p = parseCardParams(card.roleInstruction);
+  const score = proactivityScore(p);
+  const ctxMsgs = history.slice(-10).join('\n') || '(сцена только началась)';
+  return [
+    'Ты играешь за персонажа в ролевой сцене. Сейчас инициатива должна исходить ОТ ПЕРСОНАЖА.',
+    '', 'ДАННЫЕ ПЕРСОНАЖА:',
+    `- Имя: ${p.name || card.name}`,
+    `- Архетип: ${p.archetype || 'не указан'}`,
+    `- Манера говорить: ${p.speech || 'не указана'}`,
+    `- Черты: ${p.traits || 'не указаны'}`,
+    `- Личная цель: ${p.goal || 'не указана'}`,
+    `- Интересы: ${p.interests || 'не указаны'}`,
+    `- Границы: ${p.boundaries || 'не указаны'}`,
+    `- Проактивность: ${p.proactRaw || 'средняя'}`,
+    `- Инициатива: ${p.initiative ?? '?'}/5, Социальная инициатива: ${p.socialInitiative ?? '?'}/5`,
+    '', 'ПОСЛЕДНИЕ РЕПЛИКИ:', ctxMsgs,
+    '', `ЗАДАЧА: ${type.prompt}`,
+    '', 'ЖЁСТКИЕ ПРАВИЛА:',
+    '- Одна короткая реплика или короткое действие. Без эмодзи. Без «воды».',
+    '- НЕ управляй действиями игрока. НЕ придумывай его ответ.',
+    '- НЕ флиртуй, не соблазняй, не намекай на романтику/секс. Инициатива — дружеская, практическая или бытовая.',
+    '- Соблюдай физическую/пространственную логику и границы персонажа.',
+    `- Стиль речи — как у персонажа (${p.speech || 'по характеру'}).`,
+    '- Не повторяй дословно предыдущие реплики.',
+    '', `Ответь ТОЛЬКО репликой персонажа (${card.name}), без пояснений и меток.`,
+  ].join('\n').trim();
+}
+
+// --- customCode Киры: /view (суммаризация в скрытый лор) ---
+async function kiraView(st, card, history, dateLabel) {
+  const text = history.map(line => {
+    const idx = line.indexOf(': ');
+    return `${line.slice(0, idx) === 'Игрок' ? 'Пользователь' : 'Персонаж'}: ${line.slice(idx + 2)}`;
+  }).join('\n');
+  if (!text.trim()) return { text: '⚠️ Старых сообщений для суммаризации не было — чат не изменён.', info: null, card };
+  const instruction = [
+    'Ты — помощник, который ведёт краткий дневник событий.',
+    'Ниже — фрагмент переписки. Сделай краткую выжимку в одном-двух предложениях.',
+    'Обязательно укажи:',
+    '- Основные действия и темы (например: "общались", "виртуальный секс", "выполнила задание").',
+    '- Ключевые детали (место, действия, реакции).',
+    '- Добавь 2–4 хештега в конце (например: #задание #селфи #автобус).',
+    'Формат ответа: [дата] Краткое описание. #хештег1 #хештег2',
+    '', `Дата: ${dateLabel}`, `Переписка:\n${text}`,
+  ].join('\n');
+  const gen = await generateAi({ instruction, stopSequences: ['\n\n'], label: 'Кира · /view суммаризация' });
+  const summary = gen.text || `[${dateLabel}] Не удалось создать суммаризацию. #ошибка`;
+  st.charLore[card.name] = String(st.charLore[card.name] || '') + `\n• ${summary}`;
+  if (st.charLore[card.name].length > 6000) st.charLore[card.name] = st.charLore[card.name].slice(-6000);
+  history.splice(0, history.length);
+  try {
+    const key = 'perchance_lore_entries';
+    const existing = JSON.parse(localStorage.getItem(key) || '[]');
+    existing.push({ date: dateLabel, summary, timestamp: Date.now() });
+    localStorage.setItem(key, JSON.stringify(existing.slice(-200)));
+  } catch (e) {}
+  return { text: `✅ Запись в лор добавлена: ${summary}`, info: gen.info, card };
+}
+
+// ============================================================================
+// Генерация изображений (text-to-image-plugin + «18 image generator 💋 🔥»)
+// ============================================================================
+
+// Карточка «18 image generator💋🔥» требует любые возрасты; здесь разрешены только
+// взрослые персонажи 18+, остальной стиль и отсутствие уточняющих вопросов сохранены.
+const MINOR_WORDS_RE = /(?<![\p{L}])(minor|underage|child|children|kid|kids|teen|teenager|schoolgirl|schoolboy|loli|shota|preteen|подростк\w*|ребёнк\w*|детск\w*|малолетн\w*|школьниц\w*|школьник\w*)(?![\p{L}])/iu;
+const AGE_RE = /(?<![\p{L}])(\d{1,2})\s*(?:лет|летн\w*|yo|year[\s-]?old|y\.?o\.?)(?![\p{L}])/giu;
+function hasMinorSubject(prompt) {
+  if (MINOR_WORDS_RE.test(prompt)) return true;
+  for (const m of String(prompt).matchAll(AGE_RE)) if (Number(m[1]) < 18) return true;
+  return false;
+}
+
+function applyImageTriggers(prompt, triggers) {
+  if (!triggers) return prompt;
+  let out = prompt;
+  for (const line of String(triggers).split('\n').filter(l => l.trim())) {
+    try {
+      let regex, text;
+      const m = line.match(/^\/(.+?)\/([gimsuv]*):(.+)/);
+      if (m) { regex = new RegExp(m[1], m[2]); text = m[3]; }
+      else { regex = new RegExp('\\b' + line.split(':')[0].replace(/[|\\{}()[\]^$+*?.]/g, '\\$&') + '\\b'); text = line.split(':').slice(1).join(':'); }
+      if (regex.test(out)) {
+        text = text.replace('@prepend ', '').trim();
+        out = line.trim().startsWith('@prepend') ? `${text} ${out}` : `${out} ${text}`;
+      }
+    } catch (e) {}
+  }
+  return out;
+}
+
+async function generatePhoto({ prompt, card = null, caption = '' }) {
+  const rawPrompt = String(prompt || '').replace(/<image>|<\/image>/gi, '').replace(/^\[(?:SELFIE|VIDEO):\s*/i, '').replace(/\]$/, '').trim();
+  if (!rawPrompt) return { text: 'Не смог разобрать описание фото.', photo: null };
+  if (hasMinorSubject(rawPrompt)) {
+    return { text: 'Генерирую изображения только со взрослыми персонажами (18+). Опишите взрослого персонажа.', photo: null };
+  }
+  try {
+    const generateImage = await waitForImagePlugin();
+    const prefix = cleanCardText(card?.imagePromptPrefix || '', card?.name || 'Кира');
+    const suffix = cleanCardText(card?.imagePromptSuffix || '', card?.name || 'Кира');
+    let full = `${prefix} ${rawPrompt} ${suffix}`.replace(/\s+/g, ' ').trim();
+    full = applyImageTriggers(full, card?.imagePromptTriggers || '');
+    const options = {
+      prompt: full,
+      negativePrompt: /\(negativePrompt:::/i.test(full) ? undefined : 'low quality, worst quality, blurry',
+      hideGalleryButtons: true,
+    };
+    if (!/\(resolution:::/i.test(full)) {
+      options.resolution = /\b(portrait|selfie)\b/i.test(full) ? '512x768'
+        : /\b(landscape|wide.?angle)\b/i.test(full) ? '768x512' : '768x768';
+    }
+    const result = await generateImage(options);
+    const srcCanvas = result?.canvas;
+    if (!srcCanvas) throw new Error('Изображение не получено');
+    // Сжимаем до 768px / JPEG, чтобы/base64 спокойно проходил через superFetch и Telegram.
+    const maxSide = 768;
+    const scale = Math.min(1, maxSide / Math.max(srcCanvas.width || 768, srcCanvas.height || 768));
+    const c = document.createElement('canvas');
+    c.width = Math.round((srcCanvas.width || 768) * scale);
+    c.height = Math.round((srcCanvas.height || 768) * scale);
+    c.getContext('2d').drawImage(srcCanvas, 0, 0, c.width, c.height);
+    const dataUrl = c.toDataURL('image/jpeg', 0.82);
+    const photoBase64 = dataUrl.slice(dataUrl.indexOf(',') + 1);
+    return {
+      text: caption || `📸 ${rawPrompt.slice(0, 500)}`,
+      photo: { dataUrl, photoBase64, prompt: full, caption: caption || `📸 ${rawPrompt.slice(0, 500)}` },
+    };
+  } catch (e) {
+    console.warn('Image generation failed:', e);
+    return { text: `Не получилось сгенерировать фото (${e.message || 'ошибка'}). Попробуйте ещё раз.`, photo: null };
+  }
+}
+
+// «18 image generator 💋 🔥»: по его roleInstruction + reminderMessage превращает
+// запрос в <image>...</image> промт и генерирует фото.
+async function generateImagePersonaResponse(st, userText, job, contextCard = null) {
+  const card = await getCharacter('18 image generator 💋 🔥');
+  const history = getHistory(st, 'character', card.name);
+  const isExplicitCommand = !!IMAGE_COMMANDS.has(normalizeCommand(job?.text || '')) || job?.kind === 'image';
+  const request = isExplicitCommand ? commandArg(userText) || userText : userText;
+  const contextLine = contextCard && contextCard.name !== card.name
+    ? `Контекст текущей переписки: персонаж ${contextCard.name}.` : '';
+  const task = [
+    `Запрос игрока: ${request}`,
+    contextLine,
+    'Напиши короткую реплику в своём стиле и ВОБЯЗАТЕЛЬНО добавь точный промт для изображения в формате <image>детальное описание</image>.',
+    'Все персонажи на изображении — взрослые (18+). Без уточняющих вопросов.',
+  ].filter(Boolean).join('\n');
+  const instruction = buildAiCharInstruction(card, {
+    messages: promptHistoryLines(history),
+    task,
+    withImageNote: false,
+  });
+  let gen;
+  try {
+    gen = await generateAi({ instruction, stopSequences: ['\n[[', '\nИгрок:'], label: '18 image generator 💋 🔥' });
+  } catch (e) {
+    console.warn('Image prompt generation failed:', e);
+    gen = { text: '', info: null };
+  }
+  const tagMatch = gen.text.match(/<image>([\s\S]*?)<\/image>/i);
+  let prompt = tagMatch ? tagMatch[1].trim() : String(request || '').replace(/^\/(image|photo|img|фото|картинка)\s*/i, '').trim();
+  if (!prompt) prompt = contextCard?.name === 'Кира' ? 'Kira candid selfie at home, smiling at the phone' : 'detailed cinematic portrait';
+  if (hasMinorSubject(prompt)) {
+    return { text: 'Генерирую изображения только со взрослыми персонажами (18+). Опишите взрослого персонажа.', card, history, info: gen.info, photo: null };
+  }
+  const personaCaption = gen.text.replace(/<image>[\s\S]*?<\/image>/gi, '').replace(/\s+/g, ' ').trim();
+  // Для селфи Киры сохраняем её фирменный imagePromptPrefix/Suffix из карточки.
+  const imageCard = contextCard?.imagePromptPrefix ? contextCard : card;
+  const photoResult = await generatePhoto({
+    prompt,
+    card: {
+      ...imageCard,
+      imagePromptSuffix: imageCard === card
+        ? imageCard.imagePromptSuffix || ''
+        : `${imageCard.imagePromptSuffix || ''} ${card.imagePromptSuffix || ''}`.trim(),
+    },
+    caption: personaCaption || undefined,
+  });
+  const reply = photoResult.text;
+  const cleanUser = cleanMemoryText(request);
+  if (cleanUser) history.push('Игрок: ' + cleanUser);
+  if (reply) history.push(`${card.name}: ${cleanMemoryText(reply)}`);
+  if (history.length > 20) history.splice(0, history.length - 20);
+  return { text: reply, card, history, info: gen.info, photo: photoResult.photo, isImageReply: true };
+}
+
+// ============================================================================
+// Ответ персонажа по оригинальной карточке
+// ============================================================================
 async function buildCharacterResponse(st, userText, job) {
   const card = await getCharacter(job.character || st.character || 'Кира');
+  currentLoreState = st;
   const history = getHistory(st, 'character', card.name);
   const isProactive = job.kind === 'proactive';
-  let reply = '';
-  try {
-    const generateText = await waitForAiPlugin();
-    const meta = generateText({ getMetaObject: true });
-    const build = () => [
-      card.persona,
-      card.reminder ? `<НАПОМИНАНИЕ>\n${card.reminder}\n</НАПОМИНАНИЕ>` : '',
-      `<ИСТОРИЯ ПЕРЕПИСКИ>\n${history.join('\n\n')}\n</ИСТОРИЯ ПЕРЕПИСКИ>`,
-      `<КОНТЕКСТ>\nВремя: ${clock(st)} · Место: ${st.place}\n</КОНТЕКСТ>`,
-      isProactive
-        ? `ЗАДАЧА: напиши первой в образе ${card.name}, коротко и живо, без ответа на воображаемое сообщение, с учётом времени и места.`
-        : `СООБЩЕНИЕ ИГРОКА: ${userText}\nОтвет ${card.name}:`,
-    ].filter(Boolean).join('\n\n');
-    let instruction = build();
-    const budget = Math.min(meta.idealMaxContextTokens || 6000, 6800);
+  const cmd = normalizeCommand(userText);
+  const arg = commandArg(userText);
+
+  // Карточка «18 image generator 💋 🔥»: любое сообщение → фото.
+  if (card.key === 'image-generator') {
+    return generateImagePersonaResponse(st, userText, job);
+  }
+  // explicit /image /photo в режиме персонажа: генерируем этим персом с контекстом персонажа.
+  if (IMAGE_COMMANDS.has(cmd)) {
+    return generateImagePersonaResponse(st, userText, job, card);
+  }
+  // customCode Киры: /view [дата] [время] — суммаризация и запись в скрытый лор.
+  if (card.key === 'kira' && cmd === '/view') {
+    const date = (arg.match(/\d{2}\.\d{2}\.\d{2,4}/) || [])[0]
+      || new Date().toLocaleDateString('ru-RU');
+    return kiraView(st, card, history, date);
+  }
+  // customCode Софии: команды PROACTIVE ENGINE v3.2.
+  if (card.key === 'sofia' && (cmd === '/initiative' || cmd === '/resetproactive' || cmd === '/proactiveinfo')) {
+    const P = charProactiveState(st, card.name, card);
+    if (cmd === '/resetproactive' || (cmd === '/proactiveinfo' && /^reset\b/i.test(arg))) {
+      P.aiCountSinceLast = 0; P.countTotal = 0; P.lastType = null;
+      P.threshold = rollThreshold(proactivityScore(parseCardParams(card.roleInstruction)));
+      return { text: `Proactive Engine: счётчики ${card.name} сброшены (порог ${P.threshold}).`, card, history, info: null };
+    }
+    if (cmd === '/proactiveinfo') {
+      return { text: `Proactive Engine · ${card.name}: реплик ${P.aiCountSinceLast} / порог ${P.threshold}, всего инициатив ${P.countTotal}, последний тип ${P.lastType || '—'}.`, card, history, info: null };
+    }
+    if (cmd === '/initiative') {
+      P.aiCountSinceLast = 999;
+      return buildCharacterResponse(st, '(инициатива персонажа)', { ...job, kind: 'proactive', initiativeForce: true });
+    }
+  }
+
+  let instruction = '', startWith = '', stopSequences = ['\n\n[[', '\n[['], task = '';
+  const budget = 6800;
+  let gen = null;
+
+  // Проактивный ход Софии по PROACTIVE ENGINE v3.2 из её customCode.
+  if (card.key === 'sofia' && isProactive) {
+    const p = parseCardParams(card.roleInstruction);
+    const score = proactivityScore(p);
+    const P = charProactiveState(st, card.name, card);
+    const type = pickInitiativeType(p, score);
+    instruction = sofiaInitiativeInstruction(card, history, type);
+    startWith = '';
+    stopSequences = ['\n'];
+    gen = await generateAi({ instruction, stopSequences, label: `${card.name} · инициатива (${type.id})` });
+    P.countTotal += 1; P.lastType = type.id; P.aiCountSinceLast = 0; P.lastAt = Date.now();
+    P.threshold = rollThreshold(score);
+  } else {
+    const build = (histLines) => {
+      const lore = stLoreFor(card);
+      const msgs = [
+        ...promptHistoryLines(histLines),
+        ...(isProactive ? [] : [`[[Игрок]]: ${userText}`]),
+      ];
+      task = isProactive
+        ? `Напиши next сообщение от ${card.name}: пиши первой в образе, коротко и живо, с учётом времени и места (${clock(st)} · ${st.place}), без ответа на воображаемое сообщение. Не говори за игрока.`
+        : `Your task is to write ${card.name}'s next message in this chat in response to the player's message.`;
+      return buildAiCharInstruction(card, {
+        messages: msgs,
+        task,
+        withImageNote: true,
+        extraNote: lore ? `<LORE>\n${lore}\n</LORE>\nКонтекст времени и места: ${clock(st)} · ${st.place}` : '',
+      });
+    };
+    instruction = build(history);
+    const meta = (await waitForAiPlugin())({ getMetaObject: true });
     while (meta.countTokens(instruction) > budget && history.length > 2) {
       history.splice(0, 2);
-      instruction = build();
+      instruction = build(history);
     }
-    const result = await generateText({ instruction, stopSequences: ['\nИгрок:', '\nПользователь:'] });
-    reply = String(result?.text ?? result ?? '').trim().replace(new RegExp('^' + escapeRe(card.name) + ':\\s*', 'i'), '');
-  } catch (e) {
-    console.warn('Character generation failed:', e);
+    startWith = `[[${card.name} (using the REMINDER)]]:`;
+    try {
+      gen = await generateAi({ instruction, startWith, stopSequences, label: `${card.name} · диалог` });
+    } catch (e) {
+      console.warn('Character generation failed:', e);
+      gen = { text: '', info: null };
+    }
   }
-  if (!reply) reply = card.name === 'Кира'
+
+  let reply = String(gen?.text || '')
+    .replace(new RegExp('^\\[\\[' + escapeRe(card.name) + '[^\\]]*\\]\\]:\\s*', 'i'), '')
+    .replace(new RegExp('^' + escapeRe(card.name) + ':\\s*', 'i'), '')
+    .trim();
+
+  // Счётчик реплик для PROACTIVE ENGINE v3.2 (София) и лора (Кира).
+  if (card.key === 'sofia') {
+    const P = charProactiveState(st, card.name, card);
+    P.aiCountSinceLast += 1;
+  }
+
+  // customCode/roleInstruction Киры: маркеры [SELFIE: ...] и [VIDEO: ...] → фото.
+  let photo = null;
+  const marker = reply.match(/\[(SELFIE|VIDEO):\s*([\s\S]*?)\]/i);
+  if (marker) {
+    const caption = reply.replace(marker[0], '').trim();
+    const result = await generatePhoto({ prompt: marker[2].trim(), card });
+    reply = result.text;
+    photo = result.photo;
+    if (photo && caption) photo.caption = caption;
+    if (photo && caption) reply = caption;
+  }
+
+  if (!reply && !photo) reply = card.name === 'Кира'
     ? 'бля, связь подсекла… ну давай, пиши ещё раз, я тут 😏'
     : 'Прости, мысль рассыпалась. Давай с начала — ты был на чём-то интересном?';
-  if (!isProactive) {
+  if (!isProactive && !IMAGE_COMMANDS.has(cmd)) {
     const cleanUser = cleanMemoryText(userText);
     if (cleanUser) history.push('Игрок: ' + cleanUser);
   }
   const cleanReply = cleanMemoryText(reply);
   if (cleanReply) history.push(`${card.name}: ${cleanReply}`);
   if (history.length > 20) history.splice(0, history.length - 20);
-  return { text: reply, card, history };
+  return { text: reply, card, history, info: gen?.info || null, photo };
 }
 
 async function buildResponse(st, userText, ctx) {
   const cmd = ctx.cmd;
-  // Воркер экранирует HTML для Telegram, поэтому командам отдаём чистый текст.
   const exactRaw = commandText(st, ctx);
   const exact = exactRaw ? exactRaw.replace(/<\/?b>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>') : '';
 
-  // Информационные команды: точный ответ, без ИИ-фантазий.
   if (exact && !NARRATIVE_COMMANDS.has(cmd)) {
-    return { text: exact, memoryText: '' };
+    return { text: exact, memoryText: '', info: null };
   }
-  // /scen — дословно, без ИИ.
-  if (cmd === '/scen') return { text: exact, memoryText: '' };
+  if (cmd === '/scen') return { text: exact, memoryText: '', info: null };
 
-  // Сюжетные команды и свободный текст: точный заголовок/факт + короткое повествование.
   const narration = await narrate(st, userText, ctx, {
     short: NARRATIVE_COMMANDS.has(cmd) || !!exact,
   });
   const fallback = exact || `🏙️ ${st.place} · ${clock(st)}. «${String(userText).replace(/[<>&]/g, '').slice(0, 140)}» — город продолжает жить.`;
-  return narration
-    ? { text: exact ? exact + '\n\n' + narration : narration, memoryText: narration }
-    : { text: fallback, memoryText: '' };
+  return narration.text
+    ? { text: exact ? exact + '\n\n' + narration.text : narration.text, memoryText: narration.text, info: narration.info }
+    : { text: fallback, memoryText: '', info: null };
 }
 
 function addFeed(entry) {
@@ -462,6 +937,21 @@ function addFeed(entry) {
   save();
   renderFeed();
 }
+
+function showPromptModal(info) {
+  if (!info) return;
+  const modal = $('promptModalEl');
+  $('promptMetaEl').textContent = [
+    info.label ? `Вызов: ${info.label}` : '',
+    info.model ? `Модель: ${info.model}` : '',
+    info.tokens ? `Токены: ≈${info.tokens}` : '',
+    info.startWith ? `startWith: ${info.startWith}` : '',
+    info.stopSequences?.length ? `stop: ${info.stopSequences.join(' | ')}` : '',
+  ].filter(Boolean).join(' · ');
+  $('promptTextEl').textContent = info.instruction || '(пусто)';
+  modal.hidden = false;
+}
+function hidePromptModal() { $('promptModalEl').hidden = true; }
 
 function renderFeed() {
   const el = $('feedEl');
@@ -486,10 +976,26 @@ function renderFeed() {
       sec.textContent = 'раздел: ' + (SECTIONS[item.section]?.title || item.section);
       meta.append(sec);
     }
+    if (item.prompt?.instruction) {
+      const btn = document.createElement('button');
+      btn.className = 'showPromptBtn';
+      btn.textContent = '🔍 что ушло модели';
+      btn.title = 'Показать точный промт этого сообщения';
+      btn.onclick = () => showPromptModal(item.prompt);
+      meta.append(btn);
+    }
     d.append(meta);
     const body = document.createElement('div');
     body.textContent = item.text;
     d.append(body);
+    if (item.photo?.dataUrl) {
+      const img = document.createElement('img');
+      img.className = 'msgPhoto';
+      img.src = item.photo.dataUrl;
+      img.alt = item.photo.prompt || 'сгенерированное фото';
+      img.title = item.photo.prompt || '';
+      d.append(img);
+    }
     if (item.buttons?.length) {
       const kb = document.createElement('div');
       kb.className = 'kb';
@@ -554,6 +1060,8 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
     return;
   }
   generating = true;
+  const isImageJob = job.kind === 'image' || IMAGE_COMMANDS.has(normalizeCommand(job.text)) || /18 image generator/i.test(job.character || '');
+  $('loadingEl').querySelector('span:last-child').textContent = isImageJob ? 'Фото генерируется…' : 'Ответ генерируется…';
   $('loadingEl').classList.add('show');
   try {
     const st = getWorld(job.chatId);
@@ -563,12 +1071,28 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
     if (job.character) st.character = job.character;
     addFeed({ kind: 'user', tag: `${tag === 'Telegram' ? (mode === 'character' ? (job.character || 'Персонаж') : 'Telegram') : tag} · ${job.chatId}`, text: userText });
 
-    let buttons, replyTag;
-    if (mode === 'character') {
+    let buttons, replyTag, info = null, photo = null;
+    const isImagePersona = /18 image generator/i.test(job.character || st.character || '');
+    if (isImageJob || isImagePersona) {
+      const contextCard = !isImagePersona && st.character ? await getCharacter(st.character) : null;
+      const resp = await generateImagePersonaResponse(st, userText, job, contextCard);
+      st.lastResponse = resp.text;
+      st.character = resp.card.name;
+      st.section = 'char';
+      info = resp.info;
+      photo = resp.photo;
+      replyTag = '18 image generator 💋 🔥';
+      buttons = deriveButtons({
+        section: 'char', mode: 'character', text: st.lastResponse,
+        extraButtons: [{ label: '🖼️ Ещё фото', cmd: '/image ' + (commandArg(userText) || 'селфи') }],
+      });
+    } else if (mode === 'character') {
       const resp = await buildCharacterResponse(st, userText, job);
       st.character = resp.card.name;
       st.lastResponse = resp.text;
       st.section = 'char';
+      info = resp.info;
+      photo = resp.photo;
       buttons = deriveButtons({
         section: 'char', mode: 'character', text: st.lastResponse,
         extraButtons: (resp.card.quick || []).map(([label, cmd]) => ({ label, cmd })),
@@ -580,6 +1104,7 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
       st.placeInfo = placeObj ? String(placeObj.info || '').replace(/\s+/g, ' ').slice(0, 200) : '';
       const resp = await buildResponse(st, userText, ctx);
       st.lastResponse = resp.text.replace(/<[^>]+>/g, '');
+      info = resp.info;
       const history = getHistory(st, 'city');
       const isCommand = !!normalizeCommand(userText);
       if (!isCommand) {
@@ -601,22 +1126,35 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
     }
     save();
 
-    addFeed({ kind: '', tag: replyTag, text: st.lastResponse, section: st.section, buttons });
+    addFeed({ kind: '', tag: replyTag, text: st.lastResponse, section: st.section, buttons, prompt: info, photo });
 
     if (!isTest && cfg.connected && cfg.workerUrl && cfg.bridgeToken && job.id) {
+      const payload = {
+        jobId: job.id,
+        text: st.lastResponse,
+        section: st.section,
+        buttons,
+        state: {
+          place: st.place, hour: st.hour, day: st.day,
+          openPlaces: st.openPlaces, knownPeople: st.knownPeople, dialog: st.dialog,
+        },
+      };
+      if (info?.instruction) {
+        payload.prompt = info.instruction;
+        payload.promptMeta = {
+          label: info.label, tokens: info.tokens, model: info.model,
+          startWith: info.startWith, stopSequences: info.stopSequences,
+        };
+      }
+      if (photo?.photoBase64) {
+        payload.photoBase64 = photo.photoBase64;
+        payload.photoPrompt = photo.prompt;
+      }
+      if (st.charProactive?.['София']) payload.charProactive = st.charProactive['София'];
       const res = await apiFetch(cfg.workerUrl.replace(/\/$/, '') + '/api/result', {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.bridgeToken },
-        body: JSON.stringify({
-          jobId: job.id,
-          text: st.lastResponse,
-          section: st.section,
-          buttons,
-          state: {
-            place: st.place, hour: st.hour, day: st.day,
-            openPlaces: st.openPlaces, knownPeople: st.knownPeople, dialog: st.dialog,
-          },
-        }),
+        body: JSON.stringify(payload),
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) console.warn('Result delivery failed:', data);
@@ -638,7 +1176,11 @@ async function testMessage(text) {
   const sel = $('testModeSelect')?.value || 'city';
   const [mode, character] = sel.split(':');
   const chatId = mode === 'character' ? `local:${character}` : 'local';
-  await processJob({ chatId, text: text.trim(), mode, character, kind: 'message' }, { isTest: true, tag: 'Локальный тест' });
+  const isImg = /18 image generator/i.test(character || '') || IMAGE_COMMANDS.has(normalizeCommand(text));
+  await processJob({
+    chatId, text: text.trim(), mode, character,
+    kind: isImg ? 'image' : 'message',
+  }, { isTest: true, tag: 'Локальный тест' });
 }
 
 let tickTimer = null;
@@ -743,6 +1285,11 @@ async function init() {
   $('bridgeTokenInput').value = cfg.bridgeToken || '';
   $('connectBtn').onclick = connect;
   $('disconnectBtn').onclick = disconnect;
+  $('promptCloseBtn').onclick = hidePromptModal;
+  $('promptModalEl').addEventListener('click', e => { if (e.target === $('promptModalEl')) hidePromptModal(); });
+  $('promptCopyBtn').onclick = async () => {
+    try { await navigator.clipboard.writeText($('promptTextEl').textContent); $('promptCopyBtn').textContent = '✅ скопировано'; setTimeout(() => { $('promptCopyBtn').textContent = '📋 копировать'; }, 1500); } catch (e) {}
+  };
   $('testSendBtn').onclick = () => {
     const v = $('testInput').value.trim();
     if (!v) return;
