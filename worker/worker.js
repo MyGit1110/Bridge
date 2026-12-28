@@ -124,11 +124,19 @@ const HELP_TEXT = [
   '🕒 /time [+N | час | day] · 🎲 /event [номер] · 📖 /story',
   '💾 /mem, /savemem, /summary, /lore · 🔄 /menu',
   '',
+  '<b>Фото и промты:</b>',
+  '🖼️ /image &lt;описание&gt; — фото через «18 image generator 💋 🔥» в этот чат',
+  '🔍 /prompt — промт последнего ответа (кнопка «🔍 Промт» есть на каждом ответе)',
+  '📅 /view — Кира: суммаризация переписки в скрытый лор',
+  '⚡ /initiative, /resetproactive, /proactiveinfo — PROACTIVE ENGINE Софии',
+  '',
   'В режиме персонажа любой свободный текст — реплика ему.',
 ].join('\n');
 
 const COMMAND_SECTION = {
   '/city': 'main', '/char': 'char', '/who': 'char', '/auto': 'char', '/proactive': 'char',
+  '/image': 'char', '/photo': 'char', '/img': 'char', '/prompt': 'char', '/view': 'char',
+  '/initiative': 'char', '/resetproactive': 'char', '/proactiveinfo': 'char',
   '/start': 'main', '/help': 'main', '/menu': 'main', '/section': 'main',
   '/map': 'map', '/go': 'map', '/where': 'map', '/here': 'map', '/open': 'map', '/close': 'map', '/loc': 'map',
   '/people': 'people', '/newchar': 'people', '/newchar2': 'people', '/info': 'people', '/catalog': 'people',
@@ -141,7 +149,15 @@ const CHAR_CONTROL_COMMANDS = new Set(['/city', '/char', '/who', '/auto', '/proa
 const CHARACTERS = {
   'кира': 'Кира',
   'софия': 'София',
+  '18 image generator 💋 🔥': '18 image generator 💋 🔥',
+  '18 image generator': '18 image generator 💋 🔥',
+  'image generator': '18 image generator 💋 🔥',
+  'генератор': '18 image generator 💋 🔥',
+  'img': '18 image generator 💋 🔥',
+  'image': '18 image generator 💋 🔥',
 };
+const IMAGE_COMMANDS = new Set(['/image', '/photo', '/img', '/фото', '/картинка']);
+const CHAR_CONTROL_COMMANDS_EXTRA = new Set(['/prompt', '/view', '/initiative', '/resetproactive', '/proactiveinfo']);
 const MINI_LOCATIONS = ['Общежитие','Кампус','Университет','Библиотека','Школа','Бар','Кафе','Кино','Музей','Клуб','Рынок','Парк','Набережная','Пляж','Вокзал','Больница','Отель','Улица','Дом','Двор','Дача','Подвал','Крыша дома','Стадион','Ресторан','Магазин','Офис','Храм','Торговый центр','Актовый зал'];
 const MINI_PEOPLE = ['Катя Римова','Амина Котова','Алина Соколова','Софья Громова','Артём Власов','Максим Орлов','Егор Лебедев','Полина Крылова','Дарья Миронова','Илья Морозов','Марина Волкова','Ксения Павлова','Кира','София'];
 const MINI_EVENTS = ['Пьянка на пляже','Ночная велопрогулка','Шашлыки на пустыре','Караоке в подвале','День рождения в баре','Киносеанс на ангаре','Вечеринка на заброшке','День студента'];
@@ -212,6 +228,30 @@ async function tg(token, method, body = {}) {
     return { ok: false, description: String(e) };
   }
 }
+// Отправка сгенерированного фото через multipart (без публичного хостинга файла).
+async function tgPhoto(token, chatId, photoBase64, { caption = '', replyMarkup = null } = {}) {
+  if (!token) return { ok: false, description: 'BOT_TOKEN not set' };
+  try {
+    const bin = atob(String(photoBase64 || ''));
+    const bytes = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    const fd = new FormData();
+    fd.append('chat_id', chatId);
+    fd.append('photo', new Blob([bytes], { type: 'image/jpeg' }), 'photo.jpg');
+    if (caption) {
+      fd.append('caption', safeText(caption, false));
+      fd.append('parse_mode', 'HTML');
+    }
+    if (replyMarkup) fd.append('reply_markup', JSON.stringify(replyMarkup));
+    const res = await fetch(TG_API + token + '/sendPhoto', { method: 'POST', body: fd, signal: AbortSignal.timeout(20000) });
+    const data = await res.json();
+    if (!data.ok) console.error('Telegram sendPhoto', data.description || data);
+    return data;
+  } catch (e) {
+    console.error('Telegram sendPhoto', String(e));
+    return { ok: false, description: String(e) };
+  }
+}
 
 const KEYWORD_SECTIONS = [
   ['event', /событ\w*|афиш\w*|происшеств\w*|мероприят\w*|вечеринк\w*|фестивал\w*|бросок/iu],
@@ -257,6 +297,7 @@ function deriveButtons({ section = 'main', text = '', state = {}, extraButtons =
   if (mode === 'character') {
     const buttons = [
       ...(extraButtons || []).slice(0, 5),
+      { label: '🖼️ Фото', cmd: '/image ' + (commandArg(text).slice(0, 60) || 'селфи') },
       { label: '⏭️ Ход перса', cmd: '/proactive' },
       { label: '👤 Сменить перса', cmd: '/char' },
       { label: '🏙️ К Городу', cmd: '/city' },
@@ -389,10 +430,14 @@ export class BridgeHub {
         section: 'main', place: 'Улица', hour: 14, day: 1,
         openPlaces: [...MINI_LOCATIONS], knownPeople: [], dialog: null,
         history: [], lastResponse: '', buttonsRegistry: [], pendingMessageId: null, lastUpdate: Date.now(),
+        lastActivity: Date.now(), lastSpeaker: 'ai', promptLog: {}, promptSeq: 0,
+        sofiaProactive: { aiCountSinceLast: 0, threshold: 12, countTotal: 0, lastType: null },
       };
     }
     const st = this._data.chats[id];
     if (!st.history) st.history = [];
+    if (!st.promptLog) st.promptLog = {};
+    if (!st.sofiaProactive) st.sofiaProactive = { aiCountSinceLast: 0, threshold: 12, countTotal: 0, lastType: null };
     return st;
   }
   _takeNextJob() {
@@ -426,7 +471,7 @@ export class BridgeHub {
     });
     return waiterPromise ? await waiterPromise : await this.withState(() => this._takeNextJob() || null);
   }
-  async deliver(chatId, text, { section, buttons, statePatch, isHtml = false, job = null, replaceMessageId = null, mode, character } = {}) {
+  async deliver(chatId, text, { section, buttons, statePatch, isHtml = false, job = null, replaceMessageId = null, mode, character, prompt = '', promptMeta = null, photoBase64 = '' } = {}) {
     const prepared = await this.withState(() => {
       const st = this.chat(chatId);
       if (mode) st.mode = mode;
@@ -453,22 +498,51 @@ export class BridgeHub {
         if (st.history.length > 24) st.history = st.history.slice(-24);
         delete this._data.inflight[job.id];
       }
+      st.lastActivity = Date.now();
+      if (job || st.mode === 'character') st.lastSpeaker = 'ai';
       const flat = (Array.isArray(buttons) && buttons.length)
         ? buttons.slice(0, 10).map(b => ({ label: String(b.label || '').slice(0, 58), cmd: String(b.cmd || '').slice(0, 180) }))
         : deriveButtons({
           section: finalSection, text, mode: st.mode, character: st.character,
           state: { locations: st.mode === 'character' ? [] : st.openPlaces, people: st.mode === 'character' ? [] : st.knownPeople, place: st.place },
         });
-      return { finalSection, flat, markup: telegramKeyboard(flat, st), targetId: replaceMessageId || null };
+      let promptId = 0;
+      if (prompt) {
+        promptId = (st.promptSeq || 0) + 1;
+        st.promptSeq = promptId;
+        st.promptLog[promptId] = { text: String(prompt).slice(0, 24000), meta: promptMeta || {}, ts: Date.now() };
+        const keys = Object.keys(st.promptLog).map(Number).sort((a, b) => a - b);
+        for (const k of keys.slice(0, -20)) delete st.promptLog[k];
+      }
+      const finalFlat = promptId ? [...flat.slice(0, 9), { label: '🔍 Промт', cmd: 'p:' + promptId }] : flat;
+      return { finalSection, flat: finalFlat, markup: telegramKeyboard(finalFlat, st), targetId: replaceMessageId || null };
     });
-    const body = { chat_id: chatId, text: safeText(text, isHtml), parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: prepared.markup };
     let res;
-    if (prepared.targetId) {
-      res = await tg(this.env.BOT_TOKEN, 'editMessageText', { ...body, message_id: prepared.targetId });
-      if (!res.ok) res = await tg(this.env.BOT_TOKEN, 'sendMessage', body);
-    } else res = await tg(this.env.BOT_TOKEN, 'sendMessage', body);
+    if (photoBase64) {
+      if (prepared.targetId) await tg(this.env.BOT_TOKEN, 'deleteMessage', { chat_id: chatId, message_id: prepared.targetId });
+      res = await tgPhoto(this.env.BOT_TOKEN, chatId, photoBase64, {
+        caption: text || '📸', replyMarkup: prepared.markup,
+      });
+      if (!res.ok && text) res = await this.deliver(chatId, text, { section: prepared.finalSection, buttons: prepared.flat.slice(0, -1), isHtml, mode, character });
+    } else {
+      const body = { chat_id: chatId, text: safeText(text, isHtml), parse_mode: 'HTML', disable_web_page_preview: true, reply_markup: prepared.markup };
+      if (prepared.targetId) {
+        res = await tg(this.env.BOT_TOKEN, 'editMessageText', { ...body, message_id: prepared.targetId });
+        if (!res.ok) res = await tg(this.env.BOT_TOKEN, 'sendMessage', body);
+      } else res = await tg(this.env.BOT_TOKEN, 'sendMessage', body);
+    }
     await this.withState(() => { this.chat(chatId).pendingMessageId = null; });
     return { ok: !!res.ok, section: prepared.finalSection, buttons: prepared.flat.length, sent: !!res.ok };
+  }
+  async sendPrompt(chatId, id) {
+    const entry = await this.withState(() => this.chat(chatId).promptLog?.[String(id)] || null);
+    if (!entry?.text) return this.deliver(chatId, 'Промт для этого сообщения уже вытеснен из истории (хранятся последние 20).', { section: 'char' });
+    const head = entry.meta?.label ? `<b>🔍 Промт · ${escHtml(entry.meta.label)}</b>` : '<b>🔍 Что отправлено модели</b>';
+    const info = entry.meta?.tokens ? `\n≈${Number(entry.meta.tokens)} токенов` : '';
+    const full = `${head}${info}\n<pre>${escHtml(entry.text).slice(0, 3800)}</pre>`;
+    return tg(this.env.BOT_TOKEN, 'sendMessage', {
+      chat_id: chatId, text: full, parse_mode: 'HTML', disable_web_page_preview: true,
+    });
   }
   async enqueue(chatId, text, { mode, character, kind = 'message' } = {}) {
     const st = this.chat(chatId);
@@ -479,7 +553,7 @@ export class BridgeHub {
       kind, ts: Date.now(), placeholderId: null,
     };
     const placeholder = await tg(this.env.BOT_TOKEN, 'sendMessage', {
-      chat_id: chatId, text: kind === 'proactive' ? '⏳ Пишет…' : '⏳ Город отвечает…', disable_web_page_preview: true,
+      chat_id: chatId, text: kind === 'image' ? '⏳ Фото генерируется…' : kind === 'proactive' ? '⏳ Пишет…' : '⏳ Город отвечает…', disable_web_page_preview: true,
     });
     if (placeholder.ok && placeholder.result?.message_id) job.placeholderId = placeholder.result.message_id;
     await this.withState(() => { this._data.queue.push(job); this._flushWaiters(); });
@@ -493,10 +567,13 @@ export class BridgeHub {
       await tg(this.env.BOT_TOKEN, 'editMessageReplyMarkup', { chat_id: chatId, message_id: cq.message?.message_id, reply_markup: { inline_keyboard: [] } });
       let commandText = '';
       const data = String(cq.data || '');
-      if (data.startsWith('b:')) {
+      if (data.startsWith('p:')) {
+        return this.sendPrompt(chatId, data.slice(2));
+      } else if (data.startsWith('b:')) {
         const idx = Number(data.slice(2));
         commandText = await this.withState(() => this.chat(chatId).buttonsRegistry?.[idx] || '/menu');
       } else commandText = data.startsWith('s:') ? '/section ' + data.slice(2) : '/menu';
+      if (commandText.startsWith('p:')) return this.sendPrompt(chatId, commandText.slice(2));
       return this.handleText(chatId, commandText || '/menu');
     }
     const msg = update.message || update.edited_message;
@@ -510,6 +587,21 @@ export class BridgeHub {
     const cmd = normalizeCommand(text);
     const arg = commandArg(text);
     const st = await this.withState(() => ({ ...this.chat(chatId) }));
+    if (!cmd) await this.withState(() => {
+      const s = this.chat(chatId);
+      s.lastActivity = Date.now();
+      s.lastSpeaker = 'user';
+    });
+
+    if (cmd === '/prompt') {
+      const last = await this.withState(() => {
+        const s = this.chat(chatId);
+        const key = Math.max(...Object.keys(s.promptLog || {}).map(Number), 0);
+        return s.promptLog?.[key] ? { key, text: s.promptLog[key].text } : null;
+      });
+      if (!last?.text) return this.deliver(chatId, 'Промт пока не сохранялся — дождитесь ответа моста.', { section: 'char' });
+      return this.sendPrompt(chatId, last.key);
+    }
 
     if (cmd === '/start' || cmd === '/help') return this.deliver(chatId, HELP_TEXT, { section: 'main', isHtml: true });
     if (cmd === '/menu') {
@@ -539,21 +631,25 @@ export class BridgeHub {
       const key = arg.trim().toLowerCase();
       const name = CHARACTERS[key];
       if (!name) {
-        return this.deliver(chatId, '💬 <b>Выберите персонажа:</b>\n/char Кира — дерзкая SMM-менеджерка, 24\n/char София — подруга Амины, 18, саркастичная\n\n/city — вернуться к «Городу».', {
+        return this.deliver(chatId, '💬 <b>Выберите персонажа:</b>\n/char Кира — дерзкая SMM-менеджерка, 24\n/char София — подруга Амины, 18, саркастичная\n🖼️ /char генератор — «18 image generator 💋 🔥»\n\n/city — вернуться к «Городу».', {
           section: 'main', isHtml: true,
           buttons: [
             { label: '💬 Кира', cmd: '/char Кира' },
             { label: '💬 София', cmd: '/char София' },
+            { label: '🖼️ Генератор фото', cmd: '/char генератор' },
             { label: '🏙️ Город', cmd: '/city' },
             { label: '🔄 Меню', cmd: '/menu' },
           ],
         });
       }
-      await this.withState(() => { const s = this.chat(chatId); s.mode = 'character'; s.character = name; s.section = 'char'; });
+      await this.withState(() => { const s = this.chat(chatId); s.mode = 'character'; s.character = name; s.section = 'char'; s.lastActivity = Date.now(); });
       const offline = await this.withState(() => Date.now() - (this._data.lastBridgePoll || 0) > BRIDGE_OFFLINE_MS);
       if (offline) {
         const local = respondLocally('', await this.withState(() => this.chat(chatId)));
         return this.deliver(chatId, `Переключено на <b>${name}</b>.\n${local.text.replace(/^💬 <b>[^<]+<\/b>: /, '')}`, { section: 'char', isHtml: true, mode: 'character', character: name });
+      }
+      if (name === '18 image generator 💋 🔥') {
+        return this.deliver(chatId, '🖼️ <b>18 image generator 💋 🔥</b> на связи. Опишите фото — сгенерирую и пришлю сюда.\nПример: /image рыжая девушка в кафе у окна, вечерний свет', { section: 'char', isHtml: true, mode: 'character', character: name });
       }
       return this.enqueue(chatId, `(приветствие: напиши первой в образе ${name})`, { mode: 'character', character: name, kind: 'proactive' });
     }
@@ -570,7 +666,11 @@ export class BridgeHub {
 
     const current = await this.withState(() => this.chat(chatId));
     const offline = await this.withState(() => Date.now() - (this._data.lastBridgePoll || 0) > BRIDGE_OFFLINE_MS);
-    const isCharMessage = current.mode === 'character' && (!cmd || !CHAR_CONTROL_COMMANDS.has(cmd));
+    if (IMAGE_COMMANDS.has(cmd)) {
+      if (offline) return this.deliver(chatId, 'Для генерации фото нужна открытая вкладка моста (Perchance).', { section: 'char' });
+      return this.enqueue(chatId, text, { mode: current.mode, character: current.character, kind: 'image' });
+    }
+    const isCharMessage = current.mode === 'character' && (!cmd || (!CHAR_CONTROL_COMMANDS.has(cmd) && !CHAR_CONTROL_COMMANDS_EXTRA.has(cmd) && !IMAGE_COMMANDS.has(cmd)));
     if (offline) {
       const local = respondLocally(text, current);
       return this.deliver(chatId, local.text, { section: local.section || (isCharMessage ? 'char' : local.section), isHtml: true, mode: current.mode, character: current.character });
@@ -585,20 +685,67 @@ export class BridgeHub {
     const text = String(payload.text || '').trim();
     if (!text) return { ok: false, error: 'empty text' };
     const section = payload.section || (job.mode === 'character' ? 'char' : detectSection(job.text, text, 'main', 'city'));
+    if (payload.charProactive && typeof payload.charProactive === 'object') {
+      await this.withState(() => {
+        const s = this.chat(job.chatId);
+        s.sofiaProactive = {
+          aiCountSinceLast: Number(payload.charProactive.aiCountSinceLast) || 0,
+          threshold: Number(payload.charProactive.threshold) || 12,
+          countTotal: Number(payload.charProactive.countTotal) || 0,
+          lastType: payload.charProactive.lastType || null,
+        };
+      });
+    }
     return this.deliver(job.chatId, text, {
       section, buttons: payload.buttons, statePatch: payload.state, isHtml: false, job,
       mode: job.mode, character: job.character, replaceMessageId: job.placeholderId || null,
+      prompt: payload.prompt || '', promptMeta: payload.promptMeta || null,
+      photoBase64: payload.photoBase64 || '',
     });
+  }
+  // Решения проактивности из customCode карточек (Кира: /view-движок; София: PROACTIVE ENGINE v3.2).
+  shouldProactive(st, now) {
+    const who = st.character || '';
+    if (/18 image generator/i.test(who)) return false;
+    const minutes = (now - (st.lastActivity || now)) / 60000;
+    if (who === 'Кира') {
+      // CONFIG.proactive из customCode Киры
+      const isFinished = st.lastSpeaker === 'ai' && minutes > 5;
+      let probability = 0;
+      if (isFinished) {
+        if (minutes >= 16 * 60) probability = 1.00;
+        else if (minutes >= 30) probability = 0.20;
+      } else {
+        if (minutes >= 60) probability = 1.00;
+        else if (minutes >= 5) probability = 0.20;
+      }
+      return Math.random() < probability;
+    }
+    if (who === 'София') {
+      const P = st.sofiaProactive || { aiCountSinceLast: 0, threshold: 12 };
+      // canFire(): последнее сообщение не от игрока, счётчик реплик достиг порога
+      return st.lastSpeaker !== 'user' && P.aiCountSinceLast >= (P.threshold || 12);
+    }
+    return true;
   }
   async tick() {
     const offline = await this.withState(() => Date.now() - (this._data.lastBridgePoll || 0) > BRIDGE_OFFLINE_MS);
     const result = [];
+    const now = Date.now();
     for (const [chatId, st] of Object.entries(this._data.chats || {})) {
       if (st.mode !== 'character' || st.auto === false) continue;
-      if (Date.now() - (st.lastProactive || 0) < 4 * 60 * 1000) continue;
+      if (!this.shouldProactive(st, now)) continue;
+      if (now - (st.lastProactive || 0) < 4 * 60 * 1000) continue;
       const pendingProactive = this._data.queue.some(j => j.chatId === chatId && j.kind === 'proactive');
       if (pendingProactive) continue;
-      await this.withState(() => { this.chat(chatId).lastProactive = Date.now(); });
+      await this.withState(() => {
+        const s = this.chat(chatId);
+        s.lastProactive = now;
+        if (s.sofiaProactive) {
+          s.sofiaProactive.aiCountSinceLast = 0;
+          s.sofiaProactive.threshold = Math.max(8, Math.round(15 - (69 / 100) * 5) + Math.floor(Math.random() * 3) - 1);
+        }
+      });
       if (offline) {
         const local = respondLocally('', st);
         await this.deliver(chatId, local.text, { section: 'char', isHtml: true, mode: 'character', character: st.character });
@@ -723,6 +870,9 @@ export default {
         { command: 'proactive', description: 'Ход персонажа сейчас' },
         { command: 'auto', description: 'Автозаход раз в 5 мин on/off' },
         { command: 'who', description: 'Кто на связи' },
+        { command: 'image', description: 'Сгенерировать фото в чат' },
+        { command: 'photo', description: 'Сгенерировать фото в чат' },
+        { command: 'prompt', description: 'Промт последнего ответа' },
         { command: 'map', description: 'Карта города' },
         { command: 'people', description: 'Жители города' },
         { command: 'event', description: 'Событие из афиши' },
@@ -751,3 +901,4 @@ export default {
     return jsonResponse(request, { ok: false, error: 'not found' }, 404);
   },
 };
+
