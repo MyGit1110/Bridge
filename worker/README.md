@@ -1,53 +1,85 @@
-# Деплой Cloudflare Worker «Город → Telegram»
+# Деплой единого воркера «Город · Кира · София · 18 image generator»
 
-## 1. Создайте бота
-В Telegram: `@BotFather` → `/newbot` → получите `BOT_TOKEN`.
+Вся логика воркера — **один файл `worker.js`** (+ `wrangler.toml` с кроном раз в 5 минут).
 
-## 2. Подготовьте секреты
-Запустите в папке `src/` (там лежит `wrangler.toml`):
-
+## 1. Бот и секреты
+`@BotFather` → `/newbot`, получите `BOT_TOKEN`. В папке `src/`:
 ```bash
 npx wrangler login
-npx wrangler secret put BOT_TOKEN        # токен от BotFather
-npx wrangler secret put WEBHOOK_SECRET   # любая случайная строка, например openssl rand -hex 24
-npx wrangler secret put BRIDGE_TOKEN     # любая случайная строка (общий ключ воркера и моста)
-npx wrangler secret put ADMIN_TOKEN      # ключ для /setup и /api/state (можно тот же, что BRIDGE_TOKEN)
-```
-
-## 3. Задеплойте
-```bash
+npx wrangler secret put BOT_TOKEN
+npx wrangler secret put WEBHOOK_SECRET   # случайная строка
+npx wrangler secret put BRIDGE_TOKEN     # случайная строка (вводится в мост)
+npx wrangler secret put ADMIN_TOKEN      # ключ /setup и /api/state
 npx wrangler deploy
 ```
-Запомните адрес вида `https://gorod-telegram-bridge.<ваш-субдомен>.workers.dev`.
 
-## 4. Привяжите webhook и меню команд
+## 2. Настройка webhook, меню и имени генератора-моста
 ```bash
-curl -X POST https://gorod-telegram-bridge.<субдомен>.workers.dev/setup \
+curl -X POST https://<ваш-воркер>.workers.dev/setup \
   -H "Authorization: Bearer <ADMIN_TOKEN>" \
   -H "Content-Type: application/json" \
-  -d '{"dropPending":true}'
+  -d '{"dropPending":true,"bridgeGenerator":"jc6mqkf21q"}'
 ```
-В ответе должно быть `"ok": true`, а `info.result.url` — ваш `/telegram/webhook`.
+`bridgeGenerator` — имя **сохранённого** генератора-моста на Perchance (по умолчанию `jc6mqkf21q`; если переименуете генератор, вызовите `/setup` снова с новым именем).
 
-## 5. Подключите Perchance-мост
-Откройте этот генератор (мост), в поле **Worker URL** вставьте
-`https://gorod-telegram-bridge.<субдомен>.workers.dev`, в **Bridge token** — `BRIDGE_TOKEN`,
-нажмите **«Подключить»**. Мост должен показать статус «Подключено».
+## 3. Страница воркера с iframe Perchance
+Откройте в браузере `https://<ваш-воркер>.workers.dev/` — воркер отдаёт страницу с
+`<iframe src="https://null.perchance.org/<bridgeGenerator>">`. Держите эту вкладку открытой
+вместо вкладки редактора Perchance: мост внутри iframe сам опрашивает воркер, отвечает
+и раз в 5 минут вызывает `/api/tick`. В шапке есть ссылка «открыть напрямую» на случай,
+если браузер/сайт запретит сторонний iframe.
 
-> Пока мост не подключён, бот отвечает встроенной локальной симуляцией города
-> (время, карта, афиша, жители, диалоги) — кнопки и разделы работают сразу после деплоя.
+> Воркер не может сам запускать браузер: вкладка с Perchance всё равно нужна
+> (на компьютере, телефоне или VPS). Полностью без браузера работает только
+> автономный режим воркера (локальная симуляция ответов).
 
-## API воркера
+## 4. Режимы и проактивность
+- `/city` — «Город» (как раньше: карта, локации, жители, время, афиша, диалоги).
+- `/char Кира` / `/char София` / `/char` — выбор персонажа; любой свободный текст идёт ему.
+- `/proactive` — немедленный ход персонажа; `/who` — кто на связи.
+- `/auto on|off` — автозаход раз в 5 минут (по умолчанию вкл.).
+- `/char генератор` — «18 image generator 💋 🔥»; `/image <описание>` — сгенерировать фото и прислать в чат.
+- «🔍 Промт» под каждым ответом и `/prompt` — показать точный промт, который получила модель.
+- `/view` (Кира: суммаризация в скрытый лор), `/initiative`, `/resetproactive`, `/proactiveinfo` (София).
+- `/char <персонаж>` и `/new` — начать диалог с начала: удалить старые сообщения из Telegram
+  и из памяти (история, лор, сводки, счётчики), затем персонаж пишет первое сообщение строго
+  по сценарию `initialMessages` (у Киры — дата/время и выбор одного из 3 вариантов начала).
+  Кнопка «🆕 С начала» в клавиатуре персонажа вызывает `/new`.
+- `/general [Имя1, Имя2]` — общий чат персонажей (по умолчанию Кира и София): общий контекст
+  `generalMessages`, отвечает следующий участник по очереди или упомянутый `@имя`;
+  личные диалоги `charMessages` каждого персонажа хранятся отдельно и не засорятся общим чатом.
+  `/new` в общем чате очищает только общий контекст, `/char <имя>` — личный чат, `/city` — Город.
+- Город: `/newchar [Имя | роль | характер]` создаёт нового жителя (или `/newchar` — случайного),
+  сохраняет его в `customPeople` чата, вводит в сцену и подставляет в промт; `/info`, `/people`,
+  `/here`, `/dialog`, `/join` видят созданных персонажей.
+- `/lore [текст|clear]` — общий лор чата; `/refreshchar` — подтянуть gz-карточку;
+  `/loadchar <share-ссылка>` — загрузить любого персонажа; `/char <имя>` — динамический выбор.
+- София и Кира присылают фото и в обычном диалоге (по просьбе «пришли селфи/фото» или тегу
+  `<image>...</image>`), с внешностью из карточки; кнопка «🖼️ Фото» / `/image` не меняет собеседника.
+- Удаление: кнопки «🗑 Удалить» и «🗑 Моё» под каждым ответом Telegram, `/del [N]` — удалить
+  последние сообщения бота и свою команду (Telegram разрешает удалять сообщения моложе 48 ч);
+  удалённые сообщения **вычищаются и из памяти диалога** (задача `forget` для моста).
+- Cron `*/5 * * * *` вызывает `scheduled()` → `/cron`; дополнительно открытая вкладка моста
+  дёргает `/api/tick` каждые 5 минут (на бесплатном тарифе крон может быть реже).
+  Проактивность фильтруется по `customCode` персонажа; защита от дублей: не чаще одного
+  проактивного хода в 4 минуты на чат, задачи старше 10 минут отбрасываются.
 
-| Метод | Путь | Назначение |
-|---|---|---|
-| POST | `/telegram/webhook` | Webhook Telegram (проверяется `X-Telegram-Bot-Api-Secret-Token`) |
-| GET | `/api/poll` | Long-poll очереди сообщений для моста (авторизация `Bearer BRIDGE_TOKEN`) |
-| POST | `/api/result` | Мост возвращает `{jobId, text, section, buttons, state}` |
-| GET/POST | `/api/state` | Отладка: состояние чатов, `{"action":"reset","chatId":"..."}` |
-| POST | `/setup` | `setWebhook` + `setMyCommands` (авторизация `Bearer ADMIN_TOKEN`) |
+## API
+| Путь | Назначение |
+|---|---|
+| POST `/telegram/webhook` | Webhook Telegram (`X-Telegram-Bot-Api-Secret-Token`) |
+| GET `/api/poll?wait=8` | Long-poll очереди (Bearer `BRIDGE_TOKEN`) |
+| POST `/api/result` | Мост возвращает `{jobId, text, section, buttons, state, prompt, promptMeta, photoBase64, charProactive}` |
+| POST `/api/ack` | Мост подтверждает получение задачи без ответа в Telegram (`{jobId}`), например `kind:'forget'` |
+| POST `/api/delete` | Мост удаляет в Telegram `{chatId, botMessageId, userMessageId}` (только ids из этого чата) |
+| POST `/api/tick` | Триггер проактивных ходов (Bearer `BRIDGE_TOKEN`) |
+| GET/POST `/api/state` | Состояние чатов, `{"action":"reset","chatId":"..."}` |
+| GET `/api/config` | Имя генератора-моста для iframe |
+| POST `/setup` | `setWebhook`, `setMyCommands`, имя моста (Bearer `ADMIN_TOKEN`) |
 
-## Безопасность
-Никаких токенов в коде нет. `WEBHOOK_SECRET` проверяет, что запросы приходят именно от Telegram,
-`BRIDGE_TOKEN` — что к очереди подключается только ваш мост, `ADMIN_TOKEN` — только администратор.
-Сообщения пользователей проходят через ваш Worker и Telegram (и через мост на Perchance, когда он подключён).
+Отдельный сценарный режим: `/scenario [текст|auto]`, `/scenadd <Имя|all>`, `/scenstart`,
+`/scenrun`, `/scenreply`, `/scenmulti`, `/scenreset` — состояние в `chats[id].scenario`
+(стадия, текст, участники, активный спикер). Задачи мосту несут снимок `job.scenario`;
+подпись спикера передаётся в `payload.sender` / `payload.senderLabel`.
+
+Команды не сохраняются в истории диалога; память Города, Киры и Софии раздельная.
