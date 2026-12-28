@@ -7,6 +7,9 @@ export const SECTIONS = {
   main: {
     title: '🏙️ Главное меню',
     quick: [
+      { label: '🏙️ Город', cmd: '/city' },
+      { label: '💬 Кира', cmd: '/char Кира' },
+      { label: '💬 София', cmd: '/char София' },
       { label: '🗺️ Карта', cmd: '/map' },
       { label: '👥 Люди', cmd: '/people' },
       { label: '🎲 Событие', cmd: '/event' },
@@ -14,6 +17,14 @@ export const SECTIONS = {
       { label: '📖 Сюжет', cmd: '/story' },
       { label: '💾 Память', cmd: '/mem' },
       { label: '❓ Команды', cmd: '/help' },
+    ],
+  },
+  char: {
+    title: '💬 Персонаж',
+    quick: [
+      { label: '⏭️ Ход перса', cmd: '/proactive' },
+      { label: '👤 Сменить перса', cmd: '/char' },
+      { label: '🏙️ К Городу', cmd: '/city' },
     ],
   },
   map: {
@@ -132,6 +143,7 @@ export const HELP_TEXT = [
 ].join('\n');
 
 const COMMAND_SECTION = {
+  '/city': 'main', '/char': 'char', '/who': 'char', '/auto': 'char', '/proactive': 'char',
   '/start': 'main', '/help': 'main', '/menu': 'main', '/section': 'main', '/cancel': 'main',
   '/map': 'map', '/go': 'map', '/where': 'map', '/here': 'map', '/open': 'map', '/close': 'map', '/loc': 'map',
   '/people': 'people', '/newchar': 'people', '/newchar2': 'people', '/info': 'people', '/catalog': 'catalog',
@@ -155,8 +167,8 @@ export function commandArg(text) {
 }
 
 const KEYWORD_SECTIONS = [
-  ['event', /событ|афиш|происшеств|мероприят|вечеринк|фестивал|случайн|бросок/i],
-  ['time', /врем|час|утро|день|днём|вечер|ночь|полноч|продвинуть|перевести\s+часы/i],
+  ['event', /событ\w*|афиш\w*|происшеств\w*|мероприят\w*|вечеринк\w*|фестивал\w*|бросок/iu],
+  ['time', /(?<![\p{L}])(время|времени|час|часа|часов|утро|утром|день|днём|вечер|вечером|ночь|ночью|полночь|завтра)(?![\p{L}])|продвинуть|перевести\s+часы/iu],
   ['map', /карт|локац|перейт|переход|место|адрес|закрыт|открыт|войти|выйти|находиться|где\s+я|куда/i],
   ['dialog', /диалог|поговор|разговор|сказать|ответить|реплик|бесед|завершить\s+диалог/i],
   ['people', /люд|персон|жител|кто\s+есть|список|новый\s+герой|выбрать\s+персонажа/i],
@@ -164,7 +176,8 @@ const KEYWORD_SECTIONS = [
   ['memory', /памят|сохран|сводк|итог|лорбук|запомни/i],
 ];
 
-export function detectSection(commandText, responseText = '', currentSection = 'main') {
+export function detectSection(commandText, responseText = '', currentSection = 'main', mode = 'city') {
+  if (mode === 'character') return 'char';
   const cmd = normalizeCommand(commandText);
   if (cmd === '/section') {
     const s = commandArg(commandText).toLowerCase();
@@ -177,6 +190,7 @@ export function detectSection(commandText, responseText = '', currentSection = '
     if (re.test(userText)) return section;
   }
   for (const [section, re] of KEYWORD_SECTIONS) {
+    if (section === 'time') continue; // упоминание времени суток в прозе не переключает раздел
     if (re.test(String(responseText || ''))) return section;
   }
   if (/диалог\s+заверш|расстал|попрощал|разошлись/i.test(String(responseText || ''))) return 'main';
@@ -210,7 +224,18 @@ function mentions(text, name) {
  * Зависит от раздела, текста ответа и состояния мира.
  * Возвращает плоский массив {label, cmd}; Worker сам разбивает его на строки по 2.
  */
-export function deriveButtons({ section = 'main', text = '', state = {}, extraButtons = [] } = {}) {
+export function deriveButtons({ section = 'main', text = '', state = {}, extraButtons = [], mode = 'city' } = {}) {
+  if (mode === 'character') {
+    const buttons = [
+      ...(extraButtons || []).slice(0, 5),
+      { label: '⏭️ Ход перса', cmd: '/proactive' },
+      { label: '👤 Сменить перса', cmd: '/char' },
+      { label: '🏙️ К Городу', cmd: '/city' },
+    ];
+    if (/[?？]/.test(String(text || ''))) buttons.push({ label: '✅ Да', cmd: 'Да' }, { label: '❌ Нет', cmd: 'Нет' });
+    buttons.push({ label: '🔄 Меню', cmd: '/menu' });
+    return dedupeButtons(buttons).slice(0, 10);
+  }
   const sec = SECTIONS[section] ? section : 'main';
   const response = String(text || '');
   const prioritised = [];
@@ -251,6 +276,7 @@ export function deriveButtons({ section = 'main', text = '', state = {}, extraBu
   const mentionedCommands = [...response.matchAll(/\/[a-zA-Zа-яА-ЯёЁ0-9_]+(?:\s+[^\n.,;!?]{1,40})?/g)]
     .map(m => m[0].trim())
     .filter(c => Object.prototype.hasOwnProperty.call(COMMAND_SECTION, normalizeCommand(c)))
+    .filter(c => !['/city', '/char', '/who', '/auto', '/proactive'].includes(normalizeCommand(c)))
     .slice(0, 2);
   for (const c of mentionedCommands) prioritised.push({ label: '▶️ ' + c.slice(0, 42), cmd: c });
 
