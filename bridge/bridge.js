@@ -57,7 +57,7 @@ function getWorld(chatId) {
       knownPeople: [], dialog: null, lastEvent: '', lastPerson: '',
       messages: [], summary: '', lastResponse: '', charLore: {}, charSummaries: {},
       lore: [], charProactive: {}, customPeople: [],
-      generalMessages: [], generalParticipants: ['Кира', 'София'], generalActive: ['Кира', 'София'], generalSpeakerIdx: 0,
+      generalMessages: [], generalParticipants: ['Кира', 'София'], generalActive: ['Кира', 'София'], generalSpeakerIdx: 0, generalScenario: '',
       scenario: { text: '', participants: [], activeIdx: 0, stage: 'scenario', messages: [] },
     };
   }
@@ -96,6 +96,7 @@ const GENERAL_CMDS = new Set([
   '/genpassive', '/genoff', '/пассивен',
   '/create', '/gencreate', '/создать', '/персонаж',
   '/background', '/bg', '/фон', '/cast',
+  '/genscenario', '/genscen', '/общийсценарий', '/задача',
 ]);
 function generalNormalize(st) {
   if (!Array.isArray(st.generalParticipants) || !st.generalParticipants.length) st.generalParticipants = ['Кира', 'София'];
@@ -185,6 +186,7 @@ function generalRosterText(st) {
       : '👀 Пассивных пока нет — добавьте ещё участника или нажмите «👀» у имени.',
     '',
     'Как писать: просто отправьте сообщение — отвечает активный участник по очереди; @Имя — обратиться лично (пассивный станет активным).',
+    'Перед началом задайте сценарий: /genscenario <текст> или /genscenario auto (сгенерировать по городу и участникам).',
     'Команды: /genadd Имя — добавить, /genremove Имя — убрать, /genactive Имя / /genpassive Имя — сменить роль, /new — очистить историю, /char Имя — личный чат.',
     'Кнопки: 🗣/👀 у имени переключает роль, ➕ добавляет кандидата.',
   ].join('\n');
@@ -195,6 +197,22 @@ function generalApplyCommand(st, cmd, arg) {
     .map(s => s.replace(/^@/, '').trim()).filter(Boolean);
   if (['/background', '/bg', '/фон', '/cast'].includes(cmd)) {
     return arg.trim() ? backgroundCardText(arg.trim()) : backgroundListText();
+  }
+  if (['/genscenario', '/genscen', '/общийсценарий', '/задача'].includes(cmd)) {
+    st.mode = 'general';
+    const text = String(arg || '').trim();
+    if (/^(clear|сброс|убрать|off)$/i.test(text)) {
+      st.generalScenario = '';
+      st.lastResponse = '📜 Сценарий общего чата очищен.\n\n' + generalRosterText(st);
+    } else if (text) {
+      st.generalScenario = cleanMemoryText(text).slice(0, 2000);
+      st.generalMessages = [];
+      st.lastResponse = `📜 Сценарий общего чата задан:\n${st.generalScenario}\n\nОбщий чат готов. ${generalRosterText(st)}`;
+    } else {
+      st.lastResponse = (st.generalScenario ? `📜 Текущий сценарий общего чата:\n${st.generalScenario}\n\n` : '📜 Сценарий общего чата пока не задан.\n')
+        + 'Задайте задачу: /genscenario <текст> или /genscenario auto (сгенерировать).\n\n' + generalRosterText(st);
+    }
+    return st.lastResponse;
   }
   if (['/create', '/gencreate', '/создать', '/персонаж'].includes(cmd)) {
     if (!names.length) return 'Укажите имя фонового персонажа: /create Катя Римова. Список — /background.';
@@ -1645,9 +1663,8 @@ async function buildGeneralResponse(st, userText, job) {
   const needTag = isImage || (!isProactive && PHOTO_MENTION_RE.test(userText));
 
   const build = (strict = false) => {
-    const descLines = cards.map(c =>
-      `NOTE: In case it's useful here's a description of the **${c.name}** character: ` +
-      cleanCardText(trimRoleInstruction(c.description || c.roleInstruction), c.name).slice(0, 1000));
+    const speakerDesc = `NOTE: In case it's useful here's a description of the **${speaker.name}** character: ` +
+      cleanCardText(trimRoleInstruction(speaker.description || speaker.roleInstruction), speaker.name).slice(0, 1200);
     const msgs = [
       ...promptHistoryLines(history),
       ...(isProactive ? [] : [`[[Игрок]]: ${shownUser}`]),
@@ -1656,18 +1673,22 @@ async function buildGeneralResponse(st, userText, job) {
     const cityContext = cityContextForGeneral(st);
     const cityBlock = cityContext ? `<CITY CONTEXT> (текущая ситуация в городе — используй, если уместно; не выдумывай новых фактов и не меняй место/время)\n${cityContext}\n</CITY CONTEXT>` : '';
     const bgBlock = backgroundBlock(st, 6);
+    const scenarioBlock = st.generalScenario
+      ? `<GENERAL CHAT SCENARIO / TASK>\n${cleanMemoryText(st.generalScenario)}\n</GENERAL CHAT SCENARIO / TASK>`
+      : '';
     const rosterBlock = `<PARTICIPANTS>\n🗣 Активные (участвуют в разговоре, знают общий контекст): ${active.join(', ')}\n${passive.length ? '👀 Пассивные (присутствуют в сцене, но молчат и не осведомлены о том, что не было сказано вслух): ' + passive.join(', ') : ''}\n</PARTICIPANTS>`;
     const task = needTag ? imageTagTask(speaker, shownUser, { strict })
       : `Your task is to write the next 1–2 messages in this chat as ${speaker.name} only. Stay in character, address the player and other participants naturally, do not write for the player or for other characters, and do not answer commands. Use <CITY CONTEXT> as the current place, time and recent city events when relevant, without inventing new city facts. If neither the chat history, the city context nor the player's message gives enough context to reply, ask the player briefly for context (what's happening / what to talk about) in character instead of making things up.`
         + ' Only active participants speak. Never write lines, thoughts or actions for passive participants or the player. You only know what was said aloud in your presence, what is in <MESSAGES> and <CITY CONTEXT>; passive participants know even less — do not assume they heard private asides or messages addressed to someone else.'
-        + (!isProactive && !history.length ? ' This is the start of the general chat: greet briefly and ask the player for context, or open naturally from <CITY CONTEXT> (place, time, recent events).' : '');
+        + (st.generalScenario ? ' Follow <GENERAL CHAT SCENARIO / TASK> as the shared premise and do not contradict it.' : (!isProactive && !history.length ? ' This is the start of the general chat: greet briefly and ask the player for context, or open naturally from <CITY CONTEXT> (place, time, recent events).' : ''));
     return [
       'Below are some general notes, and then some MESSAGES between several characters. Use this context to complete the \'>>> TASK\' which is specified at the end of this instruction.',
       '', IMPORTANT_NOTES_TEXT, '\n---\n',
-      ...descLines,
+      speakerDesc,
       '\n---\n',
       cityBlock,
       bgBlock,
+      scenarioBlock,
       rosterBlock,
       'The messages so far:', '', '<MESSAGES>', formatMessagesText([...(loreLine ? [loreLine] : []), ...msgs], speaker.name), '</MESSAGES>',
       '', needTag ? IMAGE_MENTION_NOTE : '',
@@ -1799,6 +1820,24 @@ async function generateScenario(st, job) {
   const gen = await generateAi({ instruction, stopSequences: ['\n\n---'], label: '🎬 Генератор сценария' });
   const text = String(gen?.text || '').replace(/^\s*(сценарий|завязка)\s*:/i, '').trim();
   return { text, info: gen?.info || null };
+}
+async function generateGeneralScenario(st, idea = '') {
+  currentLoreState = st;
+  const city = cityContextForGeneral(st);
+  const loreLine = loreMessageForThread();
+  const bg = backgroundBlock(st, 6);
+  const instruction = [
+    'Ты — сценарист («Режиссёр сюжета») ролевой игры «Город».',
+    'Придумай короткий играбельный сценарий/задачу для ОБЩЕГО ЧАТА на русском (3–5 предложений): обстановка, завязка, конфликт или интрига, чем заняты участники и первый шаг истории.',
+    'Не пиши реплик от имени персонажей и за игрока, не добавляй заголовков и списков — только текст сценария.',
+    `Участники общего чата: ${(st.generalParticipants || []).join(', ')}.`,
+    idea ? `Пожелание игрока: ${idea}` : 'Пожеланий нет — придумай завязку под текущую обстановку и участников.',
+    city ? `<CITY CONTEXT>\n${city}\n</CITY CONTEXT>` : '',
+    bg,
+    loreLine ? `<LORE>\n${loreLine}\n</LORE>` : '',
+  ].filter(Boolean).join('\n\n');
+  const gen = await generateAi({ instruction, stopSequences: ['\n\n---'], label: '📜 Сценарий общего чата' });
+  return { text: String(gen?.text || '').replace(/^\s*(сценарий|задача|завязка)\s*:/i, '').trim(), info: gen?.info || null };
 }
 // Ход «Сценария»: двигает историю, не пишет реплики за персонажей.
 async function buildScenarioNarrator(st) {
@@ -2257,7 +2296,15 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
       });
     } else if (mode === 'general') {
       let resp = null;
-      if (GENERAL_CMDS.has(cmd)) {
+      if (['/genscenario', '/genscen', '/общийсценарий', '/задача'].includes(cmd) && /^auto\b/i.test(arg.trim())) {
+        const idea = arg.trim().replace(/^auto\b/i, '').trim();
+        const gen = await generateGeneralScenario(st, idea);
+        st.generalScenario = gen.text;
+        st.generalMessages = [];
+        st.lastResponse = `📜 Сценарий общего чата:\n${gen.text}\n\nОбщий чат готов: пишите первую реплику. ${generalRosterText(st)}`;
+        replyTag = 'Общий чат · сценарий';
+        info = gen.info;
+      } else if (GENERAL_CMDS.has(cmd)) {
         st.lastResponse = generalApplyCommand(st, cmd, arg);
         replyTag = 'Общий чат · участники';
       } else {
@@ -2462,7 +2509,7 @@ async function testMessage(text) {
   const cmd = normalizeCommand(text);
   const arg = commandArg(text);
   if (mode === 'scenario') return testScenarioMessage(text, cmd, arg, chatId);
-  if (GENERAL_CMDS.has(cmd)) {
+  if (GENERAL_CMDS.has(cmd) && !(['/genscenario', '/genscen', '/общийсценарий', '/задача'].includes(cmd) && /^auto\b/i.test(arg.trim()))) {
     const st = getWorld(chatId);
     st.lastResponse = generalApplyCommand(st, cmd, arg);
     save();
