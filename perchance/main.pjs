@@ -1,0 +1,11 @@
+$meta
+  title = Город — Telegram мост
+  shortTitle = Город · мост
+  description = Мост между Telegram-ботом и персонажем «Город» из базового генератора 8q91f25mcn: разделы, команды, динамические кнопки и ответы через Perchance AI.
+  tags = telegram, bot, город, ролевая игра, диалог, perchance
+  header
+    mode = minimal
+
+generateText = {import:ai-text-plugin}
+textToImagePlugin = {import:text-to-image-plugin}
+superFetch = {import:super-fetch-plugin} // обход CORS при обращении к Cloudflare Worker
