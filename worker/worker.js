@@ -143,7 +143,7 @@ const HELP_TEXT = [
   '📅 /view — Кира: суммаризация переписки в скрытый лор',
   '⚡ /initiative, /resetproactive, /proactiveinfo — PROACTIVE ENGINE Софии',
   '',
-  '👥 /general [Имя1, Имя2] — общий чат персонажей (личные диалоги хранятся отдельно)',
+  '👥 /general [Имя1, Имя2] — общий чат; /genadd, /genremove, /genactive, /genpassive — состав и активные/пассивные',
   '🎬 /scenario [текст|auto] — сценарный режим: сначала сценарий, затем участники из добавленных персов; /scenadd, /scenstart, /scenrun, /scenreply, /scenmulti, /scenreset',
   'В режиме персонажа любой свободный текст — реплика ему.',
 ].join('\n');
@@ -151,12 +151,16 @@ const HELP_TEXT = [
 const COMMAND_SECTION = {
   '/city': 'main', '/char': 'char', '/who': 'char', '/auto': 'char', '/proactive': 'char',
   '/general': 'char', '/group': 'char', '/общий': 'char',
+  '/genadd': 'char', '/generaladd': 'char', '/добавить': 'char',
+  '/genremove': 'char', '/gendel': 'char', '/убрать': 'char',
+  '/genactive': 'char', '/genon': 'char', '/активен': 'char',
+  '/genpassive': 'char', '/genoff': 'char', '/пассивен': 'char',
   '/scenario': 'scenario', '/сценарий': 'scenario', '/scene': 'scenario',
   '/scenadd': 'scenario', '/scenstart': 'scenario', '/scenrun': 'scenario',
   '/scenreply': 'scenario', '/scenmulti': 'scenario', '/scenreset': 'scenario',
   '/image': 'char', '/photo': 'char', '/img': 'char', '/prompt': 'char', '/view': 'char',
   '/initiative': 'char', '/resetproactive': 'char', '/proactiveinfo': 'char',
-  '/new': 'char', '/newchat': 'char', '/reset': 'char', '/lore': 'char',
+  '/new': 'char', '/newchat': 'char', '/reset': 'char',
   '/refreshchar': 'char', '/reloadchar': 'char', '/loadchar': 'char',
   '/start': 'main', '/help': 'main', '/menu': 'main', '/section': 'main',
   '/map': 'map', '/go': 'map', '/where': 'map', '/here': 'map', '/open': 'map', '/close': 'map', '/loc': 'map',
@@ -202,6 +206,38 @@ function scenarioCandidates(st) {
     if (n && !out.some(x => x.toLowerCase() === String(n).toLowerCase())) out.push(String(n));
   }
   return out;
+}
+const GENERAL_ROSTER_CMDS = new Set([
+  '/general', '/group', '/общий',
+  '/genadd', '/generaladd', '/добавить',
+  '/genremove', '/gendel', '/убрать',
+  '/genactive', '/genon', '/активен',
+  '/genpassive', '/genoff', '/пассивен',
+]);
+function generalActiveNames(st) {
+  const names = Array.isArray(st?.generalParticipants) && st.generalParticipants.length ? st.generalParticipants : ['Кира', 'София'];
+  const active = (Array.isArray(st?.generalActive) ? st.generalActive : [])
+    .map(n => names.find(p => p.toLowerCase() === String(n).toLowerCase()))
+    .filter(Boolean);
+  return active.length ? active : names.slice(0, Math.min(2, names.length));
+}
+function generalPassiveNames(st) {
+  const names = Array.isArray(st?.generalParticipants) && st.generalParticipants.length ? st.generalParticipants : ['Кира', 'София'];
+  const active = generalActiveNames(st);
+  return names.filter(n => !active.some(a => a.toLowerCase() === n.toLowerCase()));
+}
+function generalCandidates(st) {
+  const out = [];
+  for (const n of ['Кира', 'София', ...(st?.generalParticipants || []), ...(st?.customPeople || []).map(p => p.name), ...(st?.generalChars || [])]) {
+    if (!n || out.some(x => x.toLowerCase() === String(n).toLowerCase())) continue;
+    if (generalActiveNames(st).some(p => p.toLowerCase() === String(n).toLowerCase()) || (st?.generalParticipants || []).some(p => p.toLowerCase() === String(n).toLowerCase())) continue;
+    out.push(String(n));
+  }
+  return out;
+}
+function generalRosterLine(st) {
+  const active = generalActiveNames(st), passive = generalPassiveNames(st);
+  return `🗣 Активные: ${active.map(escHtml).join(', ')}${passive.length ? `\n👀 Пассивные: ${passive.map(escHtml).join(', ')}` : ''}`;
 }
 function cleanMemoryText(s) {
   return String(s ?? '')
@@ -364,12 +400,19 @@ function deriveButtons({ section = 'main', text = '', state = {}, extraButtons =
     return dedupeButtons(buttons).slice(0, 10);
   }
   if (mode === 'general') {
+    const participants = Array.isArray(state.generalParticipants) ? state.generalParticipants : [];
+    const active = Array.isArray(state.generalActive) ? state.generalActive : participants;
+    const candidates = (Array.isArray(state.generalCandidates) ? state.generalCandidates : [])
+      .filter(n => !participants.includes(n));
     const buttons = [
-      ...(extraButtons || []).slice(0, 4),
-      { label: '🖼️ Фото', cmd: '/image ' + (commandArg(text).slice(0, 60) || 'селфи') },
       { label: '👥 Участники', cmd: '/general' },
+      ...participants.slice(0, 4).map(n => ({
+        label: (active.includes(n) ? '🗣 ' : '👀 ') + n,
+        cmd: (active.includes(n) ? '/genpassive ' : '/genactive ') + n,
+      })),
+      ...candidates.slice(0, 1).map(n => ({ label: '➕ ' + n, cmd: '/genadd ' + n })),
+      { label: '🖼️ Фото', cmd: '/image ' + (/^[👥➕👀🗣]/.test(String(text || '').trim()) ? 'селфи' : commandArg(text).split('\n')[0].slice(0, 40) || 'селфи') },
       { label: '💬 Личный чат', cmd: '/char' },
-      { label: '🆕 С начала', cmd: '/new' },
       { label: '🏙️ К Городу', cmd: '/city' },
       { label: '🔄 Меню', cmd: '/menu' },
     ];
@@ -378,7 +421,7 @@ function deriveButtons({ section = 'main', text = '', state = {}, extraButtons =
   if (mode === 'character') {
     const buttons = [
       ...(extraButtons || []).slice(0, 5),
-      { label: '🖼️ Фото', cmd: '/image ' + (commandArg(text).slice(0, 60) || 'селфи') },
+      { label: '🖼️ Фото', cmd: '/image ' + (commandArg(text).split('\n')[0].slice(0, 40) || 'селфи') },
       { label: '⏭️ Ход перса', cmd: '/proactive' },
       { label: '🆕 С начала', cmd: '/new' },
       { label: '👥 Общий чат', cmd: '/general' },
@@ -501,8 +544,10 @@ function respondLocally(commandText, st) {
     return { text: '💬 <b>София</b>: ' + pick(lines), section: 'char' };
   }
   if (st.mode === 'general') {
-    const names = Array.isArray(st.generalParticipants) && st.generalParticipants.length ? st.generalParticipants : ['Кира', 'София'];
-    const who = pick(names);
+    if (GENERAL_ROSTER_CMDS.has(cmd)) {
+      return { text: `👥 <b>Общий чат</b>\n${generalRosterLine(st)}\nНапишите свободно — ответит активный по очереди, или @Имя, чтобы обратиться лично. /genadd Имя — добавить, /genremove Имя — убрать, /genactive / /genpassive — сменить роль.`, section: 'char', isHtml: true };
+    }
+    const who = pick(generalActiveNames(st));
     const line = who === 'Кира'
       ? 'бля, опять ты 😏 ну давай, пиши, я на связи'
       : who === 'София' ? 'Привет. Я София. Да, та самая, про которую Амина наверняка уже рассказала лишнего.' : `Привет, тут ${who}.`;
@@ -598,7 +643,7 @@ export class BridgeHub {
         mode: 'city', character: '', auto: true, lastProactive: 0,
         section: 'main', place: 'Улица', hour: 14, day: 1,
         openPlaces: [...MINI_LOCATIONS], knownPeople: [], customPeople: [], dialog: null,
-        generalParticipants: ['Кира', 'София'], generalSpeakerIdx: 0,
+        generalParticipants: ['Кира', 'София'], generalActive: ['Кира', 'София'], generalSpeakerIdx: 0,
         scenario: { text: '', participants: [], activeIdx: 0, stage: 'scenario' }, scenarioChars: [],
         history: [], lastResponse: '', buttonsRegistry: [], pendingMessageId: null, lastUpdate: Date.now(),
         lastActivity: Date.now(), lastSpeaker: 'ai', promptLog: {}, promptSeq: 0,
@@ -614,6 +659,7 @@ export class BridgeHub {
     if (!Array.isArray(st.recentUserMessageIds)) st.recentUserMessageIds = [];
     if (!Array.isArray(st.customPeople)) st.customPeople = [];
     if (!Array.isArray(st.generalParticipants) || !st.generalParticipants.length) st.generalParticipants = ['Кира', 'София'];
+    if (!Array.isArray(st.generalActive) || !st.generalActive.length) st.generalActive = st.generalParticipants.slice(0, Math.min(2, st.generalParticipants.length));
     if (typeof st.generalSpeakerIdx !== 'number') st.generalSpeakerIdx = 0;
     if (!st.messageMemory) st.messageMemory = {};
     if (!st.userMessageMemory) st.userMessageMemory = {};
@@ -711,6 +757,8 @@ export class BridgeHub {
         for (const key of ['place', 'hour', 'day', 'openPlaces', 'knownPeople', 'dialog']) {
           if (statePatch[key] !== undefined) st[key] = statePatch[key];
         }
+        if (Array.isArray(statePatch.generalParticipants)) st.generalParticipants = statePatch.generalParticipants.slice(0, 8);
+        if (Array.isArray(statePatch.generalActive)) st.generalActive = statePatch.generalActive.slice(0, 8);
         if (statePatch?.scenarioChars) {
           for (const name of statePatch.scenarioChars) {
             if (name && !st.scenarioChars.includes(name)) st.scenarioChars.push(name);
@@ -736,7 +784,9 @@ export class BridgeHub {
           section: finalSection, text, mode: st.mode, character: st.character,
           state: st.mode === 'scenario'
             ? { stage: st.scenario?.stage || 'scenario', participants: st.scenario?.participants || [], candidates: scenarioCandidates(st) }
-            : { locations: st.mode === 'character' ? [] : st.openPlaces, people: st.mode === 'character' ? [] : st.knownPeople, place: st.place },
+            : st.mode === 'general'
+              ? { generalParticipants: st.generalParticipants, generalActive: generalActiveNames(st), generalCandidates: generalCandidates(st) }
+              : { locations: st.mode === 'character' ? [] : st.openPlaces, people: st.mode === 'character' ? [] : st.knownPeople, place: st.place },
         });
       let promptId = 0;
       if (prompt) {
@@ -793,7 +843,7 @@ export class BridgeHub {
     if (res?.result?.message_id) await this.withState(() => trackBotMessage(this.chat(chatId), res.result.message_id));
     return res;
   }
-  async enqueue(chatId, text, { mode, character, kind = 'message', userMessageId = null, resetScope = '', start = false, scenario = null } = {}) {
+  async enqueue(chatId, text, { mode, character, kind = 'message', userMessageId = null, resetScope = '', start = false, scenario = null, general = null } = {}) {
     const st = this.chat(chatId);
     if (userMessageId) trackUserMemory(st, userMessageId, { userText: text, mode: mode || st.mode, character: character || st.character });
     const job = {
@@ -801,6 +851,8 @@ export class BridgeHub {
       mode: mode || st.mode, character: character || st.character,
         section: st.mode === 'scenario' ? 'scenario' : st.mode === 'character' ? 'char' : detectSection(text, '', st.section),
         kind, ts: Date.now(), placeholderId: null, userMessageId, resetScope, start, scenario,
+        general: general || ((mode || st.mode) === 'general'
+          ? { participants: generalActiveNames(st).concat(generalPassiveNames(st)), active: generalActiveNames(st) } : null),
     };
     const placeholder = await tg(this.env.BOT_TOKEN, 'sendMessage', {
       chat_id: chatId, text: kind === 'image' ? '⏳ Фото генерируется…' : (kind === 'proactive' || kind === 'greeting') ? '⏳ Пишет…' : '⏳ Город отвечает…', disable_web_page_preview: true,
@@ -1065,7 +1117,7 @@ export class BridgeHub {
     if (cmd === '/menu') {
       const cur = await this.withState(() => { const s = this.chat(chatId); s.section = 'main'; return s; });
       const label = cur.mode === 'general'
-        ? `👥 <b>Общий чат</b>: ${(cur.generalParticipants || ['Кира', 'София']).map(escHtml).join(', ')}.`
+        ? `👥 <b>Общий чат</b>: ${generalRosterLine(cur).replace(/\n/g, ' · ')}.`
         : cur.mode === 'character' ? `💬 <b>${escHtml(cur.character || 'персонаж')}</b> на связи.` : `🏙️ <b>Город</b> · ${cur.place}`;
       return this.deliver(chatId, `${label}\nВыберите собеседника или раздел:`, { section: 'main', isHtml: true, mode: cur.mode, character: cur.character });
     }
@@ -1078,24 +1130,11 @@ export class BridgeHub {
     }
     if (cmd === '/who') {
       return this.deliver(chatId, st.mode === 'general'
-        ? `👥 <b>Общий чат</b>: ${(st.generalParticipants || ['Кира', 'София']).map(escHtml).join(', ')}. Личные диалоги не смешиваются. /char <имя> — личный чат, /city — к Городу.`
+        ? `👥 <b>Общий чат</b>: ${(st.generalParticipants || ['Кира', 'София']).map(escHtml).join(', ')}.\n${generalRosterLine(st)}\n@Имя — обратиться лично; /genadd Имя — добавить. Личные диалоги не смешиваются. /char <имя> — личный чат, /city — к Городу.`
         : st.mode === 'character'
           ? `Сейчас на связи: <b>${escHtml(st.character)}</b>. Автозаход раз в 5 мин: ${st.auto ? 'вкл' : 'выкл'}. /general — общий чат, /city — к Городу.`
           : `Сейчас на связи: <b>Город</b>. /char Кира, /char София или /general — общий чат.`,
         { section: st.mode === 'city' ? 'main' : 'char', isHtml: true, mode: st.mode, character: st.character });
-    }
-    if (cmd === '/general' || cmd === '/group' || cmd === '/общий') {
-      const parts = arg.trim().split(/[,;]|\s+и\s+|\s+/).map(s => s.trim()).filter(Boolean).slice(0, 6);
-      const s = await this.withState(() => {
-        const c = this.chat(chatId);
-        c.mode = 'general'; c.section = 'char'; c.lastActivity = Date.now();
-        if (parts.length) c.generalParticipants = parts;
-        if (!Array.isArray(c.generalParticipants) || !c.generalParticipants.length) c.generalParticipants = ['Кира', 'София'];
-        return { ...c };
-      });
-      return this.deliver(chatId, `👥 <b>Общий чат</b>: ${s.generalParticipants.map(escHtml).join(', ')}.\nКонтекст берётся из города (место, время, недавние события) или персонаж спросит его у вас; личные диалоги каждого персонажа хранятся отдельно. Пишите свободно (в ответе указано, кто именно отвечает) или упомяните @имя. /char <имя> — личный чат, /general <Имя1, Имя2> — сменить состав.`, {
-        section: 'char', isHtml: true, mode: 'general', character: '',
-      });
     }
     if (SCENARIO_CMD_SET.has(cmd) || (st.mode === 'scenario' && !cmd)) {
       return this.handleScenario(chatId, text, cmd, arg, userMessageId);
@@ -1193,11 +1232,12 @@ export class BridgeHub {
     }
     const isCharMessage = (current.mode === 'character' || current.mode === 'general')
       && (!cmd || (!CHAR_CONTROL_COMMANDS.has(cmd) && !CHAR_CONTROL_COMMANDS_EXTRA.has(cmd) && !IMAGE_COMMANDS.has(cmd)));
+    const effectiveMode = GENERAL_ROSTER_CMDS.has(cmd) ? 'general' : current.mode;
     if (offline) {
-      const local = respondLocally(text, current);
-      return this.deliver(chatId, local.text, { section: local.section || (isCharMessage ? 'char' : local.section), isHtml: true, mode: current.mode, character: current.character });
+      const local = respondLocally(text, { ...current, mode: effectiveMode });
+      return this.deliver(chatId, local.text, { section: local.section || (isCharMessage ? 'char' : local.section), isHtml: true, mode: effectiveMode, character: current.character });
     }
-    return this.enqueue(chatId, text, { mode: current.mode, character: current.character, kind: 'message', userMessageId });
+    return this.enqueue(chatId, text, { mode: effectiveMode, character: current.character, kind: 'message', userMessageId });
   }
   async submitResult(payload) {
     const jobId = String(payload?.jobId || '');
@@ -1438,6 +1478,10 @@ export default {
         { command: 'start', description: 'Начать / меню' },
         { command: 'char', description: 'Выбрать: Кира / София' },
         { command: 'general', description: 'Общий чат персонажей' },
+        { command: 'genadd', description: 'Добавить участника в общий чат' },
+        { command: 'genremove', description: 'Убрать участника из общего чата' },
+        { command: 'genactive', description: 'Сделать участника активным' },
+        { command: 'genpassive', description: 'Сделать участника пассивным' },
         { command: 'scenario', description: 'Сценарный режим: сценарий → участники → ход' },
         { command: 'city', description: 'Вернуться к «Городу»' },
         { command: 'proactive', description: 'Ход персонажа сейчас' },
