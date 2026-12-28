@@ -55,7 +55,7 @@ function getWorld(chatId) {
       openPlaces: world.locations.map(l => l.name),
       knownPeople: [], dialog: null, lastEvent: '', lastPerson: '',
       messages: [], summary: '', lastResponse: '', charLore: {}, charSummaries: {},
-      lore: [], charProactive: {},
+      lore: [], charProactive: {}, customPeople: [],
     };
   }
   const st = cfg.worlds[id];
@@ -73,6 +73,7 @@ function getWorld(chatId) {
     st._loreMigrated = true;
   }
   if (!st.charProactive) st.charProactive = {};
+  if (!st.customPeople) st.customPeople = [];
   return st;
 }
 
@@ -253,13 +254,51 @@ function findLocation(q) {
   return world.locations.find(l => l.name.toLowerCase() === s)
     || world.locations.find(l => l.name.toLowerCase().includes(s)) || null;
 }
-function findPerson(q) {
+function allPeople(st) { return [...world.people, ...(st?.customPeople || [])]; }
+function findPerson(q, st) {
   const s = String(q || '').trim().toLowerCase();
   if (!s) return null;
-  return world.people.find(p => p.name.toLowerCase() === s)
-    || world.people.find(p => p.name.toLowerCase().includes(s)) || null;
+  const list = allPeople(st);
+  return list.find(p => p.name.toLowerCase() === s)
+    || list.find(p => p.name.toLowerCase().includes(s)) || null;
 }
 function pick(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
+// /newchar [Имя | роль | характер] — создаёт нового жителя и вводит его в сцену.
+function createPerson(st, arg) {
+  const parts = String(arg || '').split(/\s*[|—]\s*/).map(s => s.trim()).filter(Boolean);
+  const list = allPeople(st);
+  const name = parts[0] || '';
+  if (name) {
+    const existing = list.find(p => p.name.toLowerCase() === name.toLowerCase());
+    if (existing) return { person: existing, created: false };
+  }
+  const first = [...new Set(world.people.map(p => String(p.name || '').split(' ')[0]).filter(Boolean))];
+  const last = [...new Set(world.people.map(p => String(p.name || '').split(' ').slice(1).join(' ')).filter(Boolean))];
+  let fullName = name;
+  if (!fullName) {
+    for (let i = 0; i < 40; i++) {
+      const candidate = `${pick(first)} ${pick(last)}`;
+      if (!list.some(p => p.name.toLowerCase() === candidate.toLowerCase())) { fullName = candidate; break; }
+    }
+    fullName = fullName || `${pick(first)} ${pick(last)}`;
+  }
+  const adultRoles = world.people.map(p => p.role).filter(r => {
+    const m = String(r || '').match(/(\d{2})\s*лет/);
+    return !m || Number(m[1]) >= 18;
+  });
+  const role = parts[1] || pick(adultRoles.length ? adultRoles : world.people.map(p => p.role));
+  const trait = parts[2] || pick(world.people.map(p => p.trait).filter(Boolean));
+  const meetPlaces = [st.place, 'улица', 'кафе']
+    .filter((v, i, a) => a.findIndex(x => String(x).toLowerCase() === String(v).toLowerCase()) === i);
+  const person = {
+    name: fullName, role, trait,
+    meet: meetPlaces.map((p, i) => `${p} ${i === 0 ? 60 : 20}%`).join(', '),
+  };
+  if (!Array.isArray(st.customPeople)) st.customPeople = [];
+  st.customPeople.push(person);
+  if (st.customPeople.length > 60) st.customPeople = st.customPeople.slice(-60);
+  return { person, created: true };
+}
 
 // Точные изменения мира до ответа. Возвращает контекст для ответа.
 function applyCommand(st, text) {
@@ -314,26 +353,33 @@ function applyCommand(st, text) {
       break;
     }
     case '/newchar':
-    case '/newchar2':
+    case '/newchar2': {
+      const made = createPerson(st, arg);
+      ctx.person = made.person;
+      ctx.createdPerson = made.created;
+      st.lastPerson = made.person.name;
+      if (!st.knownPeople.includes(made.person.name)) st.knownPeople.push(made.person.name);
+      ctx.notes.push(`${made.created ? 'Создан новый персонаж' : 'Персонаж из библиотеки введён в сцену'}: ${made.person.name} (${made.person.role || 'житель'}, ${made.person.trait || '—'}), сейчас в «${st.place}»`);
+      break;
+    }
     case '/info': {
-      ctx.person = findPerson(arg) || (cmd.startsWith('/newchar') ? pick(world.people) : null);
+      ctx.person = findPerson(arg, st);
       if (ctx.person) {
         st.lastPerson = ctx.person.name;
-        if (cmd.startsWith('/newchar') && !st.knownPeople.includes(ctx.person.name)) st.knownPeople.push(ctx.person.name);
         ctx.notes.push(`Персона: ${ctx.person.name} (${ctx.person.role || 'житель'}, ${ctx.person.trait || '—'})`);
       }
       break;
     }
     case '/dialog': {
-      const names = arg.split(/[,;]|\s+и\s+/i).map(x => x.trim()).map(findPerson).filter(Boolean).map(p => p.name);
-      const who = names.length ? names : [pick(world.people).name];
+      const names = arg.split(/[,;]|\s+и\s+/i).map(x => x.trim()).map(x => findPerson(x, st)).filter(Boolean).map(p => p.name);
+      const who = names.length ? names : [pick(allPeople(st)).name];
       st.dialog = { participants: who, place: st.place };
       for (const n of who) if (!st.knownPeople.includes(n)) st.knownPeople.push(n);
       ctx.notes.push(`Диалог в «${st.place}»: ${who.join(', ')}`);
       break;
     }
     case '/join': {
-      ctx.person = findPerson(arg);
+      ctx.person = findPerson(arg, st);
       if (!st.dialog) st.dialog = { participants: [], place: st.place };
       if (ctx.person && !st.dialog.participants.includes(ctx.person.name)) st.dialog.participants.push(ctx.person.name);
       ctx.notes.push(ctx.person ? `${ctx.person.name} присоединяется к диалогу` : 'К диалогу присоединяется новый участник');
@@ -367,7 +413,7 @@ ${lore.locations}
 </ЛОКАЦИИ>
 
 <ЖИТЕЛИ>
-${lore.people}
+${lore.people}${st.customPeople?.length ? '\n' + st.customPeople.slice(-30).map(p => `- ${p.name} — ${p.role || 'житель'}${p.trait ? '; ' + p.trait : ''}; встречи: ${p.meet || ''}`).join('\n') : ''}
 </ЖИТЕЛИ>
 
 <АФИША>
@@ -470,7 +516,7 @@ async function narrate(st, userText, ctx, { short = false } = {}) {
     const meta = generateText({ getMetaObject: true });
     const budget = Math.min(meta.idealMaxContextTokens || 6000, 6800);
     const history = getHistory(st, 'city');
-    const relevant = world.people.filter(p => mentions(userText, p.name) || mentions(ctx?.notes, p.name)).slice(0, 3);
+    const relevant = allPeople(st).filter(p => mentions(userText, p.name) || mentions(ctx?.notes, p.name)).slice(0, 3);
     const extra = relevant.length
       ? '<ПЕРСОНЫ В ХОДЕ>\n' + relevant.map(p => `- ${p.name} — ${p.role || 'житель'}; ${p.trait || ''}; встречи: ${p.meet || ''}`).join('\n') + '\n</ПЕРСОНЫ В ХОДЕ>\n'
       : '';
@@ -507,24 +553,31 @@ function commandTextRaw(st, ctx) {
     }
     case '/here': {
       const place = st.place.toLowerCase();
-      let here = world.people.filter(p => (p.meet || '').toLowerCase().includes(place));
+      const people = allPeople(st);
+      let here = people.filter(p => (p.meet || '').toLowerCase().includes(place));
       if (!here.length) {
         const key = place.split(/\s+/)[0];
-        here = world.people.filter(p => (p.meet || '').toLowerCase().includes(key));
+        here = people.filter(p => (p.meet || '').toLowerCase().includes(key));
       }
       const names = here.slice(0, 14).map(p => `${p.name} (${p.role || 'житель'})`);
       const dlg = st.dialog && st.dialog.place === st.place ? `\n💬 Сейчас идёт диалог: ${st.dialog.participants.join(', ')}.` : '';
       return `👥 <b>«${st.place}» · ${clock(st)}</b>\n${names.length ? names.join('\n') : 'Из библиотеки жителей здесь пока никто не отмечен — только прохожие.'}${dlg}\n\n/dialog &lt;имя&gt; — открыть диалог.`;
     }
     case '/people': {
-      let list = arg ? world.people.filter(p => p.name.toLowerCase().includes(arg.toLowerCase())) : world.people;
-      const shown = list.slice(0, 22).map(p => `• ${p.name} — ${p.role || 'житель'}`).join('\n');
-      return `👥 <b>Жители города</b>: ${world.people.length}${arg ? ` (найдено: ${list.length})` : ''}\n${shown || 'Никого не найдено.'}\n\n/info &lt;имя&gt; — карточка, /newchar &lt;имя&gt; — ввести в сцену.`;
+      const people = allPeople(st);
+      let list = arg ? people.filter(p => p.name.toLowerCase().includes(arg.toLowerCase())) : people;
+      const shown = list.slice(0, 22).map(p => `• ${p.name} — ${p.role || 'житель'}${st.customPeople?.some(c => c.name === p.name) ? ' ✨' : ''}`).join('\n');
+      return `👥 <b>Жители города</b>: ${people.length}${arg ? ` (найдено: ${list.length})` : ''}\n${shown || 'Никого не найдено.'}\n\n/info &lt;имя&gt; — карточка, /newchar [Имя | роль | характер] — создать нового.`;
     }
     case '/info': {
       const p = ctx.person;
       if (!p) return `Не нашёл «${arg}» в библиотеке людей. Попробуйте /people ${arg || ''}`.trim();
       return `👤 <b>${p.name}</b>\nРоль: ${p.role || 'житель'}\nХарактер: ${p.trait || '—'}\nВстречи: ${p.meet || 'по городу'}\n\n/dialog ${p.name} — открыть диалог, /newchar ${p.name} — добавить в сцену.`;
+    }
+    case '/newchar':
+    case '/newchar2': {
+      const p = ctx.person;
+      return `${ctx.createdPerson ? '➕ <b>Создан новый персонаж</b>' : '👤 <b>Персонаж уже есть в городе</b>'}: <b>${p.name}</b>\nРоль: ${p.role || 'житель'}\nХарактер: ${p.trait || '—'}\nВстречи: ${p.meet || 'по городу'}\n\nВ сцене: ${st.knownPeople.join(', ')}\n/dialog ${p.name} — открыть диалог, /info ${p.name} — карточка.`;
     }
     case '/open':
     case '/close':
@@ -601,6 +654,28 @@ const IMPORTANT_NOTES_TEXT = [
 ].join('\n').trim();
 
 const IMAGE_MENTION_NOTE = 'Note: If you want to add an AI-generated image to a message (only when asked/relevant), use this syntax: `<image>A photo of a cute cat wearing a hat</image>` and an image will be generated using the description you use. But make sure your image descriptions are longer and more detailed than this example.';
+
+// Генерация фото всегда идёт от текста, который написал сам персонаж:
+// Кира — `[SELFIE: ...]` (как в её карточке), София и другие — промт в `<image>...</image>`.
+function extractImageTag(text) {
+  const t = String(text || '');
+  const m = t.match(/\[(?:SELFIE|VIDEO|СЕЛФИ|ВИДЕО|ПРОМТ|PROMPT)\s*:\s*([\s\S]*?)\]/i)
+    || t.match(/<image>([\s\S]*?)<\/image>/i);
+  if (!m || !m[1].trim()) return null;
+  return { prompt: m[1].trim(), tag: m[0], caption: t.replace(m[0], '').replace(/\s+/g, ' ').trim() };
+}
+function imageTagTask(card, request, { strict = false } = {}) {
+  const req = String(request || '').replace(/^\/(image|photo|img|фото|картинка)\s*/i, '').trim();
+  const ask = req ? `Запрос игрока: ${req}\n` : '';
+  if (card.key === 'kira') {
+    return strict
+      ? `Напиши от лица Кира короткую подпись и ОБЯЗАТЕЛЬНО один маркер [SELFIE: детальное описание селфи — что на тебе, где, ракурс, выражение лица, свет]. Без всего остального, без вопросов. Все персонажи 18+.`
+      : `${ask}Напиши короткую реплику от Кира в своём стиле и обязательно добавь маркер [SELFIE: детальное описание селфи — что на тебе, где, ракурс, выражение лица, свет], как ты обычно делаешь. Всё, что напишешь внутри [SELFIE: ...], уйдёт на генерацию изображения. Все персонажи на изображении взрослые (18+). Не задавай уточняющих вопросов.`;
+  }
+  return strict
+    ? `Напиши от лица ${card.name} короткую реплику и ОБЯЗАТЕЛЬНО один точный промт в теге <image>детальное описание</image>. Без всего остального, без вопросов. Все персонажи 18+.`
+    : `${ask}Напиши короткую реплику от ${card.name} в своём стиле и обязательно верни точный промт для изображения в теге <image>детальное описание</image>. Всё, что напишешь внутри <image>...</image>, уйдёт на генерацию изображения. Все персонажи на изображении взрослые (18+). Не задавай уточняющих вопросов.`;
+}
 
 function cleanCardText(text, name) {
   return String(text || '')
@@ -936,7 +1011,7 @@ function applyImageTriggers(prompt, triggers) {
 }
 
 async function generatePhoto({ prompt, card = null, caption = '' }) {
-  const rawPrompt = String(prompt || '').replace(/<image>|<\/image>/gi, '').replace(/^\[(?:SELFIE|VIDEO):\s*/i, '').replace(/\]$/, '').trim();
+  const rawPrompt = String(prompt || '').replace(/<image>|<\/image>/gi, '').replace(/^\[(?:SELFIE|VIDEO|СЕЛФИ|ВИДЕО|ПРОМТ|PROMPT)\s*:\s*/i, '').replace(/\]$/, '').trim();
   if (!rawPrompt) return { text: 'Не смог разобрать описание фото.', photo: null };
   if (hasMinorSubject(rawPrompt)) {
     return { text: 'Генерирую изображения только со взрослыми персонажами (18+). Опишите взрослого персонажа.', photo: null };
@@ -1052,10 +1127,8 @@ async function buildCharacterResponse(st, userText, job) {
   if (card.key === 'image-generator') {
     return generateImagePersonaResponse(st, userText, job);
   }
-  // explicit /image /photo в режиме персонажа: генерируем этим персом с контекстом персонажа.
-  if (IMAGE_COMMANDS.has(cmd)) {
-    return generateImagePersonaResponse(st, userText, job, card);
-  }
+  // explicit /image /photo в режиме персонажа: сначала ждём реплику персонажа с маркером,
+  // потом отправляем на генерацию только то, что она написала внутри маркера.
   // customCode Киры: /view [дата] [время] — суммаризация и запись в скрытый лор.
   if (card.key === 'kira' && cmd === '/view') {
     const date = (arg.match(/\d{2}\.\d{2}\.\d{2,4}/) || [])[0]
@@ -1082,6 +1155,11 @@ async function buildCharacterResponse(st, userText, job) {
   let instruction = '', startWith = '', stopSequences = ['\n\n[[', '\n[['], task = '';
   const budget = 6800;
   let gen = null;
+  const forceImage = IMAGE_COMMANDS.has(cmd) || job.kind === 'image';
+  const shownUser = forceImage
+    ? (String(userText).replace(/^\/(image|photo|img|фото|картинка)\s*/i, '').trim() || 'пришли селфи')
+    : userText;
+  const needTag = forceImage || (!isProactive && !isGreeting && PHOTO_REQUEST_RE.test(userText));
 
   // Проактивный ход Софии по PROACTIVE ENGINE v3.2 из её customCode.
   if (card.key === 'sofia' && isProactive) {
@@ -1096,14 +1174,15 @@ async function buildCharacterResponse(st, userText, job) {
     P.countTotal += 1; P.lastType = type.id; P.aiCountSinceLast = 0; P.lastAt = Date.now();
     P.threshold = rollThreshold(score);
   } else {
-    const build = (histLines) => {
+    const build = (histLines, strict = false) => {
       const start = (isGreeting || histLines.length === 0) ? startScenarioDirective(card) : null;
       const msgs = [
         ...(st.charSummaries?.[card.name] || []).map(s => `[[Summary (earlier events, ignore the writing style)]]: ${s}`),
         ...promptHistoryLines(histLines),
-        ...((isProactive || isGreeting) ? [] : [`[[Игрок]]: ${userText}`]),
+        ...((isProactive || isGreeting) ? [] : [`[[Игрок]]: ${shownUser}`]),
       ];
-      task = start ? start.task
+      task = needTag ? imageTagTask(card, shownUser, { strict })
+        : start ? start.task
         : isProactive
           ? `Напиши next сообщение от ${card.name}: пиши первой в образе, коротко и живо, с учётом времени и места (${clock(st)} · ${st.place}), без ответа на воображаемое сообщение. Не говори за игрока.`
           : `Your task is to write the next 3 messages in this chat.`;
@@ -1131,48 +1210,67 @@ async function buildCharacterResponse(st, userText, job) {
     }
     startWith = `[[${card.name} (using the REMINDER)]]:`;
     try {
-      gen = await generateAi({ instruction, startWith, stopSequences, label: `${card.name} · диалог` });
+      gen = await generateAi({ instruction, startWith, stopSequences, label: `${card.name} · ${needTag ? 'запрос фото' : 'диалог'}` });
     } catch (e) {
       console.warn('Character generation failed:', e);
       gen = { text: '', info: null };
     }
   }
 
-  let reply = String(gen?.text || '')
+  const cleanGenText = t => String(t || '')
     .replace(new RegExp('^\\[\\[' + escapeRe(card.name) + '[^\\]]*\\]\\]:\\s*', 'i'), '')
     .replace(new RegExp('^' + escapeRe(card.name) + ':\\s*', 'i'), '')
     .replace(/\n\[\[[\s\S]*$/, '')
     .trim();
+  let reply = cleanGenText(gen?.text);
 
   // Счётчик реплик для PROACTIVE ENGINE v3.2 (София) и лора (Кира).
-  if (card.key === 'sofia' && !isGreeting) {
+  if (card.key === 'sofia' && !isGreeting && !forceImage) {
     const P = charProactiveState(st, card.name, card);
     P.aiCountSinceLast += 1;
   }
 
-  // Маркеры [SELFIE: ...] / [VIDEO: ...] и тег <image>...</image> из IMAGE_MENTION_NOTE → фото,
-  // а также прямая просьба прислать фото/селфи у любого персонажа (включая Софию).
+  // Ждём ответ персонажа в формате [SELFIE: ...] (Кира) или <image>...</image> (София),
+  // и только написанное внутри маркера отправляем на генерацию изображения.
+  let tag = extractImageTag(reply);
+  if (!tag && needTag) {
+    try {
+      const retryInstruction = buildAiCharInstruction(card, {
+        messages: [
+          ...(st.charSummaries?.[card.name] || []).map(s => `[[Summary (earlier events, ignore the writing style)]]: ${s}`),
+          ...promptHistoryLines(history),
+          `[[Игрок]]: ${shownUser}`,
+        ],
+        task: imageTagTask(card, shownUser, { strict: true }),
+        withImageNote: true,
+      });
+      const retry = await generateAi({
+        instruction: retryInstruction, startWith: `[[${card.name} (using the REMINDER)]]:`,
+        stopSequences, label: `${card.name} · маркер фото`,
+      });
+      const retryReply = cleanGenText(retry?.text);
+      tag = extractImageTag(retryReply);
+      if (tag) { reply = retryReply; gen = { ...gen, info: retry?.info || gen?.info }; }
+    } catch (e) { console.warn('Image tag retry failed:', e); }
+  }
+
   let photo = null;
-  const marker = reply.match(/\[(SELFIE|VIDEO):\s*([\s\S]*?)\]/i)
-    || reply.match(/<image>([\s\S]*?)<\/image>/i);
-  const asksPhoto = !isProactive && PHOTO_REQUEST_RE.test(userText);
-  if (marker || asksPhoto) {
-    const prompt = marker
-      ? (marker[2] !== undefined ? marker[2].trim() : marker[1].trim())
-      : String(userText).replace(/^\/(image|photo|img|фото|картинка)\s*/i, '').trim();
-    let caption = marker ? reply.replace(marker[0], '').trim() : reply;
-    caption = caption.replace(/<image>[\s\S]*?<\/image>/gi, '').replace(/\s+/g, ' ').trim();
-    const result = await generatePhoto({ prompt, card, caption: caption || undefined });
+  if (tag) {
+    const result = await generatePhoto({ prompt: tag.prompt, card, caption: tag.caption || undefined });
     reply = result.text;
     photo = result.photo;
-    if (photo && caption) photo.caption = caption;
-    if (photo && caption) reply = caption;
+    if (photo && tag.caption) photo.caption = tag.caption;
+    if (photo && tag.caption) reply = tag.caption;
+  } else if (forceImage) {
+    const result = await generatePhoto({ prompt: shownUser, card, caption: reply || undefined });
+    reply = result.text;
+    photo = result.photo;
   }
 
   if (!reply && !photo) reply = card.name === 'Кира'
     ? 'бля, связь подсекла… ну давай, пиши ещё раз, я тут 😏'
     : 'Прости, мысль рассыпалась. Давай с начала — ты был на чём-то интересном?';
-  if (!isProactive && !isGreeting && !IMAGE_COMMANDS.has(cmd)) {
+  if (!isProactive && !isGreeting && !IMAGE_COMMANDS.has(cmd) && job.kind !== 'image') {
     const cleanUser = cleanMemoryText(userText);
     if (cleanUser) history.push('Игрок: ' + cleanUser);
   }
@@ -1345,7 +1443,7 @@ function renderState() {
   $('timeEl').textContent = clock(st);
   $('placeEl').textContent = st.place;
   $('dialogEl').textContent = st.dialog ? `${st.dialog.participants.join(', ')} @ ${st.dialog.place || st.place}` : 'не открыт';
-  $('worldEl').textContent = `${world.locations.length} локаций · ${world.people.length} жителей · ${world.events.length} событий`;
+  $('worldEl').textContent = `${world.locations.length} локаций · ${allPeople(st).length} жителей · ${world.events.length} событий`;
   $('loreEl').textContent = `${(st.lore || []).length + loadSavedLoreEntries().length} записей · лор читают все персонажи`;
   const chips = $('sectionChipsEl');
   chips.replaceChildren();
@@ -1392,7 +1490,8 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
     return;
   }
   generating = true;
-  const isImageJob = job.kind === 'image' || IMAGE_COMMANDS.has(normalizeCommand(job.text)) || /18 image generator/i.test(job.character || '');
+  const isImageJob = /18 image generator/i.test(job.character || '')
+    || (job.mode !== 'character' && (job.kind === 'image' || IMAGE_COMMANDS.has(normalizeCommand(job.text))));
   $('loadingEl').querySelector('span:last-child').textContent = isImageJob ? 'Фото генерируется…' : 'Ответ генерируется…';
   $('loadingEl').classList.add('show');
   try {
