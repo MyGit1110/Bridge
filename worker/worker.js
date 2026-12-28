@@ -370,6 +370,33 @@ function trackUserMessage(st, messageId) {
   st.recentUserMessageIds.push(id);
   if (st.recentUserMessageIds.length > 20) st.recentUserMessageIds = st.recentUserMessageIds.slice(-20);
 }
+function trackMessageMemory(st, messageId, info) {
+  if (!messageId) return;
+  if (!st.messageMemory) st.messageMemory = {};
+  st.messageMemory[Number(messageId)] = {
+    messageId: Number(messageId),
+    userText: cleanMemoryText(info.userText || ''),
+    replyText: cleanMemoryText(info.replyText || ''),
+    mode: info.mode || st.mode,
+    character: info.character || st.character || '',
+    ts: Date.now(),
+  };
+  const keys = Object.keys(st.messageMemory).map(Number).sort((a, b) => a - b);
+  for (const k of keys.slice(0, -60)) delete st.messageMemory[k];
+}
+function trackUserMemory(st, messageId, info) {
+  if (!messageId) return;
+  if (!st.userMessageMemory) st.userMessageMemory = {};
+  st.userMessageMemory[Number(messageId)] = {
+    messageId: Number(messageId),
+    userText: cleanMemoryText(info.userText || ''),
+    mode: info.mode || st.mode,
+    character: info.character || st.character || '',
+    ts: Date.now(),
+  };
+  const keys = Object.keys(st.userMessageMemory).map(Number).sort((a, b) => a - b);
+  for (const k of keys.slice(0, -30)) delete st.userMessageMemory[k];
+}
 
 // Локальная симуляция, пока мост не подключён (бот не молчит).
 function respondLocally(commandText, st) {
@@ -457,6 +484,7 @@ export class BridgeHub {
         history: [], lastResponse: '', buttonsRegistry: [], pendingMessageId: null, lastUpdate: Date.now(),
         lastActivity: Date.now(), lastSpeaker: 'ai', promptLog: {}, promptSeq: 0,
         botMessageIds: [], recentUserMessageIds: [], lastUserMessageId: null,
+        messageMemory: {}, userMessageMemory: {},
         sofiaProactive: { aiCountSinceLast: 0, threshold: 12, countTotal: 0, lastType: null },
       };
     }
@@ -465,6 +493,8 @@ export class BridgeHub {
     if (!st.promptLog) st.promptLog = {};
     if (!Array.isArray(st.botMessageIds)) st.botMessageIds = [];
     if (!Array.isArray(st.recentUserMessageIds)) st.recentUserMessageIds = [];
+    if (!st.messageMemory) st.messageMemory = {};
+    if (!st.userMessageMemory) st.userMessageMemory = {};
     if (!st.sofiaProactive) st.sofiaProactive = { aiCountSinceLast: 0, threshold: 12, countTotal: 0, lastType: null };
     return st;
   }
@@ -569,6 +599,9 @@ export class BridgeHub {
       const s = this.chat(chatId);
       s.pendingMessageId = null;
       trackBotMessage(s, messageId);
+      if (messageId) trackMessageMemory(s, messageId, {
+        userText: job?.text || '', replyText: text, mode: s.mode, character: s.character,
+      });
     });
     return { ok: !!res.ok, section: prepared.finalSection, buttons: prepared.flat.length, sent: !!res.ok, messageId };
   }
@@ -587,6 +620,7 @@ export class BridgeHub {
   }
   async enqueue(chatId, text, { mode, character, kind = 'message', userMessageId = null, resetScope = '' } = {}) {
     const st = this.chat(chatId);
+    if (userMessageId) trackUserMemory(st, userMessageId, { userText: text, mode: mode || st.mode, character: character || st.character });
     const job = {
       id: crypto.randomUUID(), chatId, text,
       mode: mode || st.mode, character: character || st.character,
@@ -632,27 +666,46 @@ export class BridgeHub {
     return this.handleText(chatId, text, msg.message_id);
   }
   async deleteCallback(chatId, data, callbackMessageId) {
-    const st = await this.withState(() => this.chat(chatId));
+    const st = await this.withState(() => ({ ...this.chat(chatId) }));
     const isUser = data.startsWith('du:');
     const target = isUser ? Number(data.slice(3)) : (data === 'd:self' ? Number(callbackMessageId) : Number(data.slice(2)));
     const allowed = isUser ? st.recentUserMessageIds.includes(target) : (st.botMessageIds.includes(target) || target === st.lastBotMessageId);
     if (!allowed || !target) return { ok: false, error: 'Сообщение уже удалено или недоступно' };
     const res = await tg(this.env.BOT_TOKEN, 'deleteMessage', { chat_id: chatId, message_id: target });
     if (res.ok) {
-      await this.withState(() => {
+      const forget = await this.withState(() => {
         const s = this.chat(chatId);
         s.botMessageIds = s.botMessageIds.filter(id => id !== target);
         s.recentUserMessageIds = s.recentUserMessageIds.filter(id => id !== target);
         if (s.lastBotMessageId === target) s.lastBotMessageId = s.botMessageIds.slice(-1)[0] || null;
+        const entry = isUser ? s.userMessageMemory?.[target] : s.messageMemory?.[target];
+        if (isUser) delete s.userMessageMemory?.[target]; else delete s.messageMemory?.[target];
+        return entry ? [entry] : [];
       });
+      await this.enqueueForget(chatId, forget);
     }
     return { ok: !!res.ok, error: res.description };
+  }
+  async enqueueForget(chatId, forget) {
+    const list = (forget || []).filter(f => f && (f.userText || f.replyText));
+    if (!list.length) return;
+    await this.withState(() => {
+      const s = this.chat(chatId);
+      const texts = new Set(list.flatMap(f => [f.userText, f.replyText]).map(cleanMemoryText).filter(Boolean));
+      if (texts.size) s.history = (s.history || []).filter(h => !texts.has(cleanMemoryText(h.text)));
+      this._data.queue.push({ id: crypto.randomUUID(), chatId, kind: 'forget', forget: list, ts: Date.now() });
+      this._flushWaiters();
+    });
   }
   async handleText(chatId, text, userMessageId = null) {
     const cmd = normalizeCommand(text);
     const arg = commandArg(text);
     const st = await this.withState(() => ({ ...this.chat(chatId) }));
-    if (userMessageId) await this.withState(() => trackUserMessage(this.chat(chatId), userMessageId));
+    if (userMessageId) await this.withState(() => {
+      const s = this.chat(chatId);
+      trackUserMessage(s, userMessageId);
+      trackUserMemory(s, userMessageId, { userText: text, mode: s.mode, character: s.character });
+    });
     if (!cmd) await this.withState(() => {
       const s = this.chat(chatId);
       s.lastActivity = Date.now();
@@ -665,18 +718,27 @@ export class BridgeHub {
         const s = this.chat(chatId);
         return { bot: (s.botMessageIds || []).slice(-n), user: userMessageId };
       });
+      const deletedIds = [];
       let deleted = 0;
       for (const id of ids.bot) {
         const r = await tg(this.env.BOT_TOKEN, 'deleteMessage', { chat_id: chatId, message_id: id });
-        if (r.ok) deleted++;
+        if (r.ok) { deleted++; deletedIds.push(id); }
       }
-      if (ids.user) await tg(this.env.BOT_TOKEN, 'deleteMessage', { chat_id: chatId, message_id: ids.user });
+      if (ids.user) {
+        const r = await tg(this.env.BOT_TOKEN, 'deleteMessage', { chat_id: chatId, message_id: ids.user });
+        if (r.ok) deletedIds.push(ids.user);
+      }
       if (!deleted && !ids.user) return this.deliver(chatId, 'Нечего удалять (или сообщения старше 48 часов).', { section: 'char' });
-      if (deleted) await this.withState(() => {
+      const forget = await this.withState(() => {
         const s = this.chat(chatId);
         s.botMessageIds = s.botMessageIds.filter(id => !ids.bot.includes(id));
         s.lastBotMessageId = s.botMessageIds.slice(-1)[0] || null;
+        const list = deletedIds.map(id => (s.messageMemory?.[id] || s.userMessageMemory?.[id] || null)).filter(Boolean);
+        for (const id of deletedIds) { delete s.messageMemory?.[id]; delete s.userMessageMemory?.[id]; }
+        s.recentUserMessageIds = s.recentUserMessageIds.filter(id => !deletedIds.includes(id));
+        return list;
       });
+      await this.enqueueForget(chatId, forget);
       return { ok: true, deleted };
     }
 
@@ -761,10 +823,14 @@ export class BridgeHub {
       if (offline) {
         await this.withState(() => {
           const s = this.chat(chatId);
-          s.history = []; s.buttonsRegistry = [];
+          s.history = []; s.buttonsRegistry = []; s.messageMemory = {}; s.userMessageMemory = {};
         });
         return this.deliver(chatId, '🆕 Новый диалог с пустой памятью (локальный режим воркера).', { section: 'char' });
       }
+      await this.withState(() => {
+        const s = this.chat(chatId);
+        s.history = []; s.messageMemory = {}; s.userMessageMemory = {};
+      });
       return this.enqueue(chatId, text, { mode: st.mode, character: st.character, kind: 'reset', userMessageId, resetScope: arg.toLowerCase() === 'all' ? 'all' : 'current' });
     }
     if (cmd === '/lore') {
@@ -832,12 +898,18 @@ export class BridgeHub {
     };
     if (body.botMessageId) await tryDelete(body.botMessageId, st.botMessageIds);
     if (body.userMessageId) await tryDelete(body.userMessageId, st.recentUserMessageIds);
-    if (deleted.length) await this.withState(() => {
-      const s = this.chat(chatId);
-      s.botMessageIds = s.botMessageIds.filter(id => !deleted.includes(id));
-      s.recentUserMessageIds = s.recentUserMessageIds.filter(id => !deleted.includes(id));
-      s.lastBotMessageId = s.botMessageIds.slice(-1)[0] || null;
-    });
+    if (deleted.length) {
+      const forget = await this.withState(() => {
+        const s = this.chat(chatId);
+        s.botMessageIds = s.botMessageIds.filter(id => !deleted.includes(id));
+        s.recentUserMessageIds = s.recentUserMessageIds.filter(id => !deleted.includes(id));
+        s.lastBotMessageId = s.botMessageIds.slice(-1)[0] || null;
+        const list = deleted.map(id => (s.messageMemory?.[id] || s.userMessageMemory?.[id] || null)).filter(Boolean);
+        for (const id of deleted) { delete s.messageMemory?.[id]; delete s.userMessageMemory?.[id]; }
+        return list;
+      });
+      await this.enqueueForget(chatId, forget);
+    }
     return { ok: true, deleted };
   }
   // Решения проактивности из customCode карточек (Кира: /view-движок; София: PROACTIVE ENGINE v3.2).
