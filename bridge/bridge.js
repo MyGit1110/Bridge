@@ -57,6 +57,7 @@ function getWorld(chatId) {
       messages: [], summary: '', lastResponse: '', charLore: {}, charSummaries: {},
       lore: [], charProactive: {}, customPeople: [],
       generalMessages: [], generalParticipants: ['Кира', 'София'], generalSpeakerIdx: 0,
+      scenario: { text: '', participants: [], activeIdx: 0, stage: 'scenario', messages: [] },
     };
   }
   const st = cfg.worlds[id];
@@ -78,6 +79,10 @@ function getWorld(chatId) {
   if (!st.generalMessages) st.generalMessages = [];
   if (!Array.isArray(st.generalParticipants) || !st.generalParticipants.length) st.generalParticipants = ['Кира', 'София'];
   if (typeof st.generalSpeakerIdx !== 'number') st.generalSpeakerIdx = 0;
+  if (!st.scenario || typeof st.scenario !== 'object') st.scenario = { text: '', participants: [], activeIdx: 0, stage: 'scenario', messages: [] };
+  if (!Array.isArray(st.scenario.participants)) st.scenario.participants = [];
+  if (!Array.isArray(st.scenario.messages)) st.scenario.messages = [];
+  if (typeof st.scenario.activeIdx !== 'number') st.scenario.activeIdx = 0;
   return st;
 }
 
@@ -86,6 +91,11 @@ function getHistory(st, mode = 'city', character = '') {
   if (mode === 'general') {
     if (!st.generalMessages) st.generalMessages = [];
     return st.generalMessages;
+  }
+  if (mode === 'scenario') {
+    if (!st.scenario) st.scenario = { text: '', participants: [], activeIdx: 0, stage: 'scenario', messages: [] };
+    if (!Array.isArray(st.scenario.messages)) st.scenario.messages = [];
+    return st.scenario.messages;
   }
   if (mode === 'character' || mode === 'image') {
     if (!st.charMessages) st.charMessages = {};
@@ -107,6 +117,9 @@ function cleanGeneralHistory(messages) {
   }
   return out.slice(-32);
 }
+function cleanScenarioHistory(messages) {
+  return cleanGeneralHistory(messages);
+}
 
 // Начало диалога: стираем старые сообщения из ленты и всю память персонажа/лора.
 function resetDialogueMemory(st, { scope = 'all', who = '', chatId } = {}) {
@@ -122,10 +135,13 @@ function resetDialogueMemory(st, { scope = 'all', who = '', chatId } = {}) {
     st.charProactive = {};
     st.generalMessages = [];
     st.generalSpeakerIdx = 0;
+    if (st.scenario) { st.scenario.messages = []; st.scenario.activeIdx = 0; }
   } else if (scope === 'general') {
     // Общий чат сбрасывается отдельно: личные диалоги персонажей не трогаем.
     st.generalMessages = [];
     st.generalSpeakerIdx = 0;
+  } else if (scope === 'scenario') {
+    if (st.scenario) { st.scenario.messages = []; st.scenario.activeIdx = 0; }
   } else {
     for (const map of [st.charMessages, st.charSummaries, st.charProactive]) {
       if (map && who) delete map[who];
@@ -1308,6 +1324,18 @@ async function buildCharacterResponse(st, userText, job) {
 }
 
 // Общий чат: собственный общий контекст (generalMessages), личные диалоги каждого перса не трогаются.
+function cityContextForGeneral(st) {
+  if (!st) return '';
+  const lines = [];
+  const place = findLocation(st.place);
+  lines.push(`Место в городе: ${st.place}${place?.info ? ' — ' + String(place.info).replace(/\s+/g, ' ').slice(0, 160) : ''}`);
+  lines.push(`Время: ${clock(st)}`);
+  if (st.lastEvent) lines.push(`Последнее событие: ${cleanMemoryText(st.lastEvent)}`);
+  if (st.dialog?.participants?.length) lines.push(`Идёт диалог: ${st.dialog.participants.join(', ')} @ ${st.dialog.place || st.place}`);
+  const recent = cleanHistory(st.messages || []).slice(-6);
+  if (recent.length) lines.push('Недавняя хроника города:\n' + recent.join('\n'));
+  return lines.join('\n');
+}
 async function buildGeneralResponse(st, userText, job) {
   currentLoreState = st;
   const names = Array.isArray(st.generalParticipants) && st.generalParticipants.length
@@ -1338,13 +1366,17 @@ async function buildGeneralResponse(st, userText, job) {
       ...(isProactive ? [] : [`[[Игрок]]: ${shownUser}`]),
     ];
     const loreLine = loreMessageForThread();
+    const cityContext = cityContextForGeneral(st);
+    const cityBlock = cityContext ? `<CITY CONTEXT> (текущая ситуация в городе — используй, если уместно; не выдумывай новых фактов и не меняй место/время)\n${cityContext}\n</CITY CONTEXT>` : '';
     const task = needTag ? imageTagTask(speaker, shownUser, { strict })
-      : `Your task is to write the next 1–2 messages in this chat as ${speaker.name} only. Stay in character, address the player and other participants naturally, do not write for the player or for other characters, and do not answer commands.`;
+      : `Your task is to write the next 1–2 messages in this chat as ${speaker.name} only. Stay in character, address the player and other participants naturally, do not write for the player or for other characters, and do not answer commands. Use <CITY CONTEXT> as the current place, time and recent city events when relevant, without inventing new city facts. If neither the chat history, the city context nor the player's message gives enough context to reply, ask the player briefly for context (what's happening / what to talk about) in character instead of making things up.`
+        + (!isProactive && !history.length ? ' This is the start of the general chat: greet briefly and ask the player for context, or open naturally from <CITY CONTEXT> (place, time, recent events).' : '');
     return [
       'Below are some general notes, and then some MESSAGES between several characters. Use this context to complete the \'>>> TASK\' which is specified at the end of this instruction.',
       '', IMPORTANT_NOTES_TEXT, '\n---\n',
       ...descLines,
       '\n---\n',
+      cityBlock,
       'The messages so far:', '', '<MESSAGES>', formatMessagesText([...(loreLine ? [loreLine] : []), ...msgs], speaker.name), '</MESSAGES>',
       '', needTag ? IMAGE_MENTION_NOTE : '',
       `Note: All story characters should speak/act for themselves only. Keep each character's actions contained within their *own* messages.`,
@@ -1478,7 +1510,7 @@ function renderFeed() {
     meta.append(delBtn);
     d.append(meta);
     const body = document.createElement('div');
-    body.textContent = item.text;
+    body.textContent = item.sender ? `👥 ${item.sender}: ${item.text}` : item.text;
     d.append(body);
     if (item.photo?.dataUrl) {
       const img = document.createElement('img');
@@ -1521,7 +1553,7 @@ function deleteFeedItem(id) {
   const text = cleanMemoryText(item.text || '');
   if (text) {
     const st = getWorld(item.chatId || cfg.lastChatId);
-    for (const arr of [st.messages, st.generalMessages, ...Object.values(st.charMessages || {})]) {
+    for (const arr of [st.messages, st.generalMessages, st.scenario?.messages, ...Object.values(st.charMessages || {})]) {
       for (let i = (arr || []).length - 1; i >= 0; i--) {
         const line = String(arr[i] || '');
         const content = cleanMemoryText(line.includes(': ') ? line.slice(line.indexOf(': ') + 2) : line);
@@ -1540,7 +1572,7 @@ function applyForget(job) {
   if (ids.size) cfg.feed = cfg.feed.filter(e => !ids.has(e.tgMessageId) && !ids.has(e.tgUserMessageId));
   for (const f of job.forget || []) {
     const mode = f.mode || 'city';
-    const hist = getHistory(st, mode, f.character || st.character || '');
+    const hist = getHistory(st, mode === 'scenario' ? 'scenario' : mode, f.character || st.character || '');
     const u = cleanMemoryText(f.userText || '');
     const r = cleanMemoryText(f.replyText || '');
     for (let i = hist.length - 1; i >= 0; i--) {
@@ -1607,7 +1639,17 @@ function renderKeyboardPreview(buttons) {
 }
 
 async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
-  if (job.kind === 'forget') { applyForget(job); return; }
+  if (job.kind === 'forget') {
+    applyForget(job);
+    if (job.id && cfg.connected && cfg.workerUrl && cfg.bridgeToken) {
+      apiFetch(cfg.workerUrl.replace(/\/$/, '') + '/api/ack', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.bridgeToken },
+        body: JSON.stringify({ jobId: job.id }),
+      }).catch(() => {});
+    }
+    return;
+  }
   if (generating) {
     pendingJobs.push({ job, options: { isTest, tag } });
     return;
@@ -1642,7 +1684,7 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
       });
     }
 
-    let buttons, replyTag, info = null, photo = null;
+    let buttons, replyTag, sender = '', info = null, photo = null;
     const isImagePersona = /18 image generator/i.test(job.character || st.character || '');
     if (isStart && !(job.kind === 'lore' || cmd === '/lore')) {
       const who = st.character || 'Кира';
@@ -1714,6 +1756,7 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
       photo = resp.photo;
       buttons = deriveButtons({ section: 'char', mode: 'general', text: st.lastResponse });
       replyTag = `Общий чат · ${resp.card.name}`;
+      sender = resp.card.name;
     } else if (mode === 'character') {
       const resp = await buildCharacterResponse(st, userText, job);
       st.character = resp.card.name;
@@ -1754,7 +1797,7 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
     }
     save();
 
-    addFeed({ kind: '', tag: replyTag, text: st.lastResponse, section: st.section, buttons, prompt: info, photo, chatId: job.chatId });
+    addFeed({ kind: '', tag: replyTag, text: st.lastResponse, sender, section: st.section, buttons, prompt: info, photo, chatId: job.chatId });
     const feedEntry = cfg.feed[cfg.feed.length - 1];
 
     if (!isTest && cfg.connected && cfg.workerUrl && cfg.bridgeToken && job.id) {
@@ -1775,6 +1818,7 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
           startWith: info.startWith, stopSequences: info.stopSequences,
         };
       }
+      if (sender) payload.sender = sender;
       if (photo?.photoBase64) {
         payload.photoBase64 = photo.photoBase64;
         payload.photoPrompt = photo.prompt;
@@ -1990,6 +2034,7 @@ async function init() {
   for (const st of Object.values(cfg.worlds)) {
     st.messages = cleanHistory(st.messages || []);
     st.generalMessages = cleanGeneralHistory(st.generalMessages || []);
+    if (st.scenario) st.scenario.messages = cleanScenarioHistory(st.scenario.messages || []);
     if (st.charMessages) for (const key of Object.keys(st.charMessages)) st.charMessages[key] = cleanHistory(st.charMessages[key] || []);
   }
   save();
