@@ -228,6 +228,7 @@ export function deriveButtons({ section = 'main', text = '', state = {}, extraBu
   if (mode === 'character') {
     const buttons = [
       ...(extraButtons || []).slice(0, 5),
+      { label: '🖼️ Фото', cmd: '/image ' + (commandArg(text).slice(0, 60) || 'селфи') },
       { label: '⏭️ Ход перса', cmd: '/proactive' },
       { label: '👤 Сменить перса', cmd: '/char' },
       { label: '🏙️ К Городу', cmd: '/city' },
