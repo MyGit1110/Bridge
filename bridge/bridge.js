@@ -14,6 +14,7 @@ const $ = id => document.getElementById(id);
 let cfg = {
   workerUrl: '', bridgeToken: '', connected: false,
   worlds: {}, feed: [], lastChatId: 'local',
+  dynamicCards: {}, charUrls: {},
 };
 try {
   const saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
@@ -53,13 +54,24 @@ function getWorld(chatId) {
       section: 'main', place: 'Улица', hour: 14, day: 1,
       openPlaces: world.locations.map(l => l.name),
       knownPeople: [], dialog: null, lastEvent: '', lastPerson: '',
-      messages: [], summary: '', lastResponse: '', charLore: {}, charProactive: {},
+      messages: [], summary: '', lastResponse: '', charLore: {}, charSummaries: {},
+      lore: [], charProactive: {},
     };
   }
   const st = cfg.worlds[id];
   if (!st.openPlaces || !st.openPlaces.length) st.openPlaces = world.locations.map(l => l.name);
   if (!st.messages) st.messages = [];
   if (!st.charLore) st.charLore = {};
+  if (!st.lore) st.lore = [];
+  if (!st.charSummaries) st.charSummaries = {};
+  // Миграция старых записей лора Киры в общий лор чата (как в ai-character-chat).
+  if (!st._loreMigrated) {
+    for (const [name, text] of Object.entries(st.charLore)) {
+      if (text && String(text).trim()) st.lore.push({ text: String(text).trim(), ts: Date.now(), source: name });
+    }
+    st.charLore = {};
+    st._loreMigrated = true;
+  }
   if (!st.charProactive) st.charProactive = {};
   return st;
 }
@@ -76,15 +88,113 @@ function getHistory(st, mode = 'city', character = '') {
   return st.messages;
 }
 
-async function getCharacter(name) {
+const CARD_TTL_MS = 10 * 60 * 1000;
+const CARD_FETCH_TIMEOUT_MS = 9000;
+
+function cardFileForName(name) {
+  return /кира/i.test(name) ? 'kira' : /софи/i.test(name) ? 'sofia' : 'image-generator';
+}
+function shareFileUrl(url) {
+  const m = String(url || '').match(/[?&](?:data|char)=([^&#]+)/);
+  if (!m) return null;
+  let val;
+  try { val = decodeURIComponent(m[1]); } catch (e) { val = m[1]; }
+  const file = val.split('~').slice(-1)[0];
+  return /^[a-zA-Z0-9_-]+\.gz$/.test(file) ? 'https://user.uploads.dev/file/' + file : null;
+}
+function normalizeCard(raw, fallbackName = '') {
+  const c = raw?.addCharacter || raw?.character || raw || {};
+  const card = {
+    name: String(c.name || fallbackName || 'Персонаж').slice(0, 100),
+    roleInstruction: String(c.roleInstruction || ''),
+    description: String(c.description || c.roleInstruction || ''),
+    reminderMessage: String(c.reminderMessage || ''),
+    initialMessages: Array.isArray(c.initialMessages) ? c.initialMessages : [],
+    customCode: String(c.customCode || ''),
+    shortcutButtons: Array.isArray(c.shortcutButtons) ? c.shortcutButtons : [],
+    imagePromptPrefix: String(c.imagePromptPrefix || ''),
+    imagePromptSuffix: String(c.imagePromptSuffix || ''),
+    imagePromptTriggers: String(c.imagePromptTriggers || ''),
+    messageWrapperStyle: String(c.messageWrapperStyle || ''),
+    generalWritingInstructions: String(c.generalWritingInstructions || '@roleplay1'),
+    modelName: String(c.modelName || 'perchance-ai'),
+    temperature: Number(c.temperature ?? 0.8),
+    maxTokensPerMessage: Number(c.maxTokensPerMessage ?? 500),
+    fitMessagesInContextMethod: String(c.fitMessagesInContextMethod || 'summarizeOld'),
+    autoGenerateMemories: String(c.autoGenerateMemories || 'none'),
+    stopSequences: Array.isArray(c.stopSequences) ? c.stopSequences : [],
+    maxParagraphCountPerMessage: Number(c.maxParagraphCountPerMessage || 0),
+    loreBookUrls: Array.isArray(c.loreBookUrls) ? c.loreBookUrls : [],
+    character_book: c.character_book || c.characterBook || null,
+    quick: Array.isArray(c.quick) ? c.quick : [],
+    proactive: c.proactive || null,
+    shareUrl: c.shareUrl || '',
+    dynamic: true,
+  };
+  return card;
+}
+// Загружаем карточку напрямую из gz по share-ссылке ai-character-chat,
+// чтобы подхватывать актуальные правки автора персонажа (не только локальный снимок).
+async function fetchCardFromShareUrl(url) {
+  const fileUrl = shareFileUrl(url);
+  if (!fileUrl) throw new Error('Некорректная share-ссылка (нужен ?data=...gz)');
+  const res = await apiFetch(fileUrl, { signal: AbortSignal.timeout(CARD_FETCH_TIMEOUT_MS) });
+  if (!res.ok) throw new Error('Файл карточки недоступен (' + res.status + ')');
+  let blob = await res.blob();
+  const buf = await blob.arrayBuffer();
+  const bytes = new Uint8Array(buf);
+  // gzip magic 1f 8b
+  if (bytes[0] === 0x1f && bytes[1] === 0x8b && typeof DecompressionStream !== 'undefined') {
+    const text = await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).text();
+    blob = new Blob([text]);
+  }
+  const data = JSON.parse(await blob.text());
+  return normalizeCard(data);
+}
+function cacheDynamicCard(card, url = '') {
+  const key = card.name;
+  const entry = { card, fetchedAt: Date.now(), shareUrl: url || card.shareUrl || '' };
+  cfg.dynamicCards[key] = entry;
+  characterCards[key] = card;
+  save();
+  return card;
+}
+async function getCharacter(name, { force = false } = {}) {
   const key = String(name || 'Кира');
+  const cached = cfg.dynamicCards[key];
+  if (!force && cached && Date.now() - (cached.fetchedAt || 0) < CARD_TTL_MS) {
+    characterCards[key] = cached.card;
+    return cached.card;
+  }
   if (!characterCards[key]) {
-    const file = /кира/i.test(key) ? 'kira' : /софи/i.test(key) ? 'sofia' : 'image-generator';
+    const file = cardFileForName(key);
     const data = await (await fetch(`src/characters/${file}.json`)).json();
     data.key = file;
     characterCards[key] = data;
   }
-  return characterCards[key];
+  const local = characterCards[key];
+  const url = cached?.shareUrl || cfg.charUrls[key] || local.shareUrl || '';
+  if (url) {
+    try {
+      const fresh = await Promise.race([
+        fetchCardFromShareUrl(url),
+        new Promise((_, rej) => setTimeout(() => rej(new Error('timeout')), CARD_FETCH_TIMEOUT_MS)),
+      ]);
+      fresh.key = local.key || cardFileForName(key);
+      if (fresh.name === key) return cacheDynamicCard(fresh, url);
+    } catch (e) {
+      console.warn('Dynamic card refresh failed, using local snapshot:', key, e.message || e);
+    }
+  }
+  return local;
+}
+async function refreshCharacter(name, shareUrl = '') {
+  const key = String(name || 'Кира');
+  const url = shareUrl || cfg.charUrls[key] || cfg.dynamicCards[key]?.shareUrl || (await getCharacter(key)).shareUrl;
+  if (shareUrl) cfg.charUrls[key] = shareUrl;
+  const fresh = await fetchCardFromShareUrl(url);
+  fresh.key = cardFileForName(fresh.name);
+  return cacheDynamicCard(fresh, url);
 }
 
 function clock(st) {
@@ -425,28 +535,31 @@ function commandText(st, ctx) {
 
 const NARRATIVE_COMMANDS = new Set(['/go', '/loc', '/invite', '/event', '/story', '/scen', '/ai', '/sys', '/user', '/newchar', '/newchar2', '/dialog']);
 const IMAGE_COMMANDS = new Set(['/image', '/photo', '/img', '/фото', '/картинка']);
+const PHOTO_REQUEST_RE = /((?:пришли|скинь|отправь|сделай|сгенерируй|покажи|нарисуй|дай|закинь|кинь|сними|сфоткай|хочу|можно|сможешь|умеешь|присылай|кидай)\s+[^\n.!?]{0,45}(?:фото|фотк\w*|селфи|снимк\w*|картинк\w*|изображени\w*|photo|selfie|picture|image)|^\s*(?:фото|селфи|фотка|снимок|photo|selfie)\s*[?!.]*$)/i;
 
 // ============================================================================
 // Карточки ai-character-chat: описание, reminder, initialMessages, customCode
 // ============================================================================
 
-// Точные общие заметки из ai-character-chat (generalWritingInstructions = "@roleplay1").
-const ROLEPLAY1_NOTES = [
-  'Important general notes:',
-  ' * IMPORTANT: Avoid broken or robotic sentences. Write in a natural, readable style. Sentences should generally include at least a verb and subject and/or object.',
-  ' * IMPORTANT: There must be *two* blank lines before each \'[[Name]]:\' so that messages are separated with a significant gap between them. Use markdown for formatting message text when necessary.',
-  'Also:',
+// Точный текст @roleplay1 из ai-character-chat (getBotReply → importantNotesText).
+const ROLEPLAY1_GUIDELINES = [
   ' * Guidelines for roleplays:',
-  '   - Ensure that each message you write doesn\'t break character (while still allowing characters to evolve, grow, and change), and adds to the narrative in a way that is authentic, engaging, natural, and grounded in the world. [Don\'t write try-hard purple prose! You\'re NOT a student trying to impress a teacher with \'fancy\' words or \'deep\' meaning, you\'re a professional writer who doesn\'t confuse substance with spice.]',
-  '   - Default to a positive, warm, good-natured tone between characters that are friends. AVOID excessive and unnecessary aggression/snark/irritability.',
-  '   - It\'s fine for a single message to span MULTIPLE paragraphs. Most roleplay/story messages should be 2-4 paragraphs long, with dialogue and actions interspersed.',
+  "   - Ensure that each message you write doesn't break character (while still allowing characters to evolve, grow, and change), and adds to the narrative in a way that is authentic, engaging, natural, and grounded in the world. [Don't write try-hard purple prose! You're NOT a student trying to impress a teacher with 'fancy' words or 'deep' meaning, you're a professional writer who doesn't confuse substance with spice.]",
+  ' * Guidelines for stories (and roleplays):',
+  "   - It's fine for a single message to span MULTIPLE paragraphs. Most roleplay/story messages should be 2-4 paragraphs long, with dialogue and actions interspersed.",
   '   - For important story moments, focus on the present, and explore it further. Never rush through an important moment. Utilize all five senses for important character experiences.',
   '   - Never try to "wrap up" roleplays or stories. They are never-ending. Keep the story going forever!',
-  '   - When writing a character\'s response, consider what they have seen, heard, or learned in the story so far. If a character hasn\'t yet learned about something, then they shouldn\'t talk as if they already know it.',
-  '   - Break Out Of Bad Writing Patterns: Weave a dynamic, engaging, coherent story/roleplay, by proactively moving forward and breaking out of bad/boring writing patterns/habits. Change things up if it\'s getting monotonous/repetitive.',
-  '   - The overall goal is to create a story/rp that has authentic depth, and is genuinely enjoyable to read. Be proactive, leading the role-play in new, interesting directions when appropriate to actively maintain an interesting and captivating story.',
-  '   - Avoid repetitive patterns, or over-focusing on specific details of a character or story. Stay dynamic, don\'t obsess.',
+  "   - When writing a character's response, consider what they have seen, heard, or learned in the story so far. If a character hasn't yet learned about something, then they shouldn't talk as if they already know it.",
+  "   - Break Out Of Bad Writing Patterns: Weave a dynamic, engaging, coherent story/roleplay, by proactively moving forward and breaking out of bad/boring writing patterns/habits. Change things up if it's getting monotonous/repetitive. Are messages becoming shorter over time? Then write a longer message. Messages becoming exessively long or 'overdone'? Then make this next one shorter/leaner to vary the pace. Over-using certain words/ideas/syntax/structure? Then change up the wording or structure. Previous responses poor/low-effort or overly ornate/garish/excessive? Then make this next one perfectly balanced.",
+  "   - The overall goal is to create a story/rp that has authentic depth, and is genuinely enjoyable to read. Be proactive, leading the role-play in new, interesting directions when appropriate to actively maintain an interesting and captivating story.",
+  "   - Avoid repetitive patterns, or over-focusing on specific details of a character or story. Stay dynamic, don't obsess.",
 ].join('\n');
+const IMPORTANT_NOTES_TEXT = [
+  'Important general notes:',
+  ' * IMPORTANT: Avoid broken or robotic sentences. Write in a natural, readable style. Sentences should generally include at least a verb and subject and/or object.',
+  " * IMPORTANT: There must be *two* blank lines before each '[[Name]]:' so that messages are separated with a significant gap between them. Use markdown for formatting message text when necessary.",
+  'Also:\n' + ROLEPLAY1_GUIDELINES,
+].join('\n').trim();
 
 const IMAGE_MENTION_NOTE = 'Note: If you want to add an AI-generated image to a message (only when asked/relevant), use this syntax: `<image>A photo of a cute cat wearing a hat</image>` and an image will be generated using the description you use. But make sure your image descriptions are longer and more detailed than this example.';
 
@@ -457,6 +570,14 @@ function cleanCardText(text, name) {
     .replace(/<!--hidden-from-ai-start-->.+?<!--hidden-from-ai-end-->/gs, '')
     .trim();
 }
+// Внешность из карточки («Внешность» → блок ```text), чтобы фото персонажа
+// соответствовало её описанию даже без собственного imagePromptPrefix.
+function appearanceFromCard(card) {
+  const src = card?.roleInstruction || card?.description || '';
+  const section = String(src).match(/##\s*Внешность\s*([\s\S]*?)(?=\n##\s|\n#\s|$)/i)?.[1] || src;
+  const block = String(section).match(/```(?:text)?\s*([\s\S]*?)```/i)?.[1];
+  return cleanCardText(block || '', card?.name || '').replace(/\s+/g, ' ').slice(0, 900);
+}
 function visibleInitialMessages(card) {
   // initialMessages с hiddenFrom:["ai"] в движке не попадают в промт (например, подсказка UI Софии).
   return (card.initialMessages || []).filter(m => !(m.hiddenFrom || []).includes('ai'));
@@ -464,37 +585,98 @@ function visibleInitialMessages(card) {
 function formatMessagesText(lines, name) {
   return lines.join('\n\n') || '(Nothing yet. You\'re writing the start of the chat.)';
 }
-// Порядок блоков повторяет getBotReply из ai-character-chat:
-// general notes → roleInstruction → <MESSAGES> (включая initialMessages) →
-// reminder в конце → >>> TASK.
+// Порядок блоков точно повторяет getBotReply из ai-character-chat:
+// importantNotesText → roleInstruction → <MESSAGES> (Lore + initialMessages + история) →
+// </MESSAGES> → релевантный лор/память → image note (если упомянуты фото) → reminder → >>> TASK.
 function buildAiCharInstruction(card, { messages, task, withImageNote = false, extraNote = '' }) {
   const name = card.name;
-  let description = cleanCardText(card.description || card.roleInstruction, name);
+  const description = cleanCardText(card.roleInstruction || card.description, name);
   const initLines = visibleInitialMessages(card).map(m =>
     `[[${m.author === 'ai' ? name : 'System'}]]: ${cleanCardText(m.content, name)}`);
   const reminder = cleanCardText(card.reminderMessage, name);
-  const lore = stLoreFor(card) ? `[[Lore]]: ${stLoreFor(card)}` : '';
-  const allLines = [...initLines, ...(lore ? [lore] : []), ...messages];
+  const loreLine = loreMessageForThread();
+  const allLines = [...(loreLine ? [loreLine] : []), ...initLines, ...messages];
+  const retrieval = relevantRetrievalText(card, messages);
+  const mentionsImages = /\b(images?|pics?|selfies?|pictures?|photos?|art|artwork|paintings?|drawings?|draw|paint|generator|generate|generating|ai.?artist|ai.?art|фото|фотк\w*|селфи|снимк\w*|картинк\w*|изображени\w*)\b/i
+    .test(allLines.join('\n') + '\n' + description + '\n' + retrieval);
   return [
     'Below are some general notes, and then some MESSAGES between several characters. Use this context to complete the \'>>> TASK\' which is specified at the end of this instruction.',
-    '', ROLEPLAY1_NOTES, '\n---\n',
+    '', IMPORTANT_NOTES_TEXT, '\n---\n',
     `NOTE: In case it's useful here's a description of the **${name}** character: ` + description,
     '\n---\n',
     'The messages so far:', '', '<MESSAGES>', formatMessagesText(allLines, name), '</MESSAGES>',
     '', extraNote,
-    withImageNote ? IMAGE_MENTION_NOTE : '',
+    retrieval ? `<ignore_this_if_irrelevant>\n${retrieval}\n</ignore_this_if_irrelevant>\n` : '',
+    (withImageNote || mentionsImages) ? IMAGE_MENTION_NOTE : '',
     `Note: All story characters should speak/act for themselves only. Keep each character's actions contained within their *own* messages.`,
-    reminder ? `REMINDER for writing ${name}'s messages: "${reminder}"` : '',
+    reminder ? `\nREMINDER for writing ${name}'s messages: "${reminder}"` : '',
     '', `>>> TASK: ${task}`,
   ].filter(Boolean).join('\n').trim();
 }
 
-let currentLoreState = null;
-function stLoreFor(card) {
-  const st = currentLoreState;
-  if (!st || !st.charLore) return '';
-  return String(st.charLore[card.name] || '').trim();
+// Лор чата (единый для всех персонажей в этом диалоге, как thread lorebook в ai-character-chat).
+function addLoreEntry(st, text, source = 'Игрок') {
+  const clean = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 1200);
+  if (!clean) return null;
+  if (!Array.isArray(st.lore)) st.lore = [];
+  const entry = { text: clean, ts: Date.now(), source };
+  st.lore.push(entry);
+  if (st.lore.length > 100) st.lore = st.lore.slice(-100);
+  return entry;
 }
+function loreMessageForThread() {
+  const st = currentLoreState;
+  const lore = st?.lore || [];
+  if (!lore.length) return '';
+  // Как в customCode Киры: скрытое системное сообщение [[Lore]] в начале чата, видимое AI.
+  const lines = lore.slice(-40).map(e => `• ${e.text}`).join('\n');
+  const saved = loadSavedLoreEntries();
+  const extra = saved.length ? '\n' + saved.slice(-30).map(e => `• ${e.text}`).join('\n') : '';
+  return `[[Lore]]: 📚 Лор событий:\n${lines}${extra}`;
+}
+function loadSavedLoreEntries() {
+  try {
+    const arr = JSON.parse(localStorage.getItem('perchance_lore_entries') || '[]');
+    return Array.isArray(arr) ? arr.filter(e => e?.summary).map(e => ({ text: String(e.summary).trim(), date: e.date })) : [];
+  } catch (e) { return []; }
+}
+function cardLoreFacts(card) {
+  const facts = [];
+  for (const book of card?.character_book || card?.characterBook ? [card.character_book || card.characterBook] : []) {
+    for (const e of book?.entries || []) if (e?.content) facts.push(String(e.content).trim());
+  }
+  for (const url of card?.loreBookUrls || []) {
+    const cached = cfg.dynamicCards?.[url]?.facts;
+    if (cached) facts.push(...cached);
+  }
+  return facts;
+}
+// Подбор релевантных фактов/событий по перекрытию слов (аналог retrieveMemoriesAndLore
+// из ai-character-chat, без внешней модели эмбеддингов).
+function relevantRetrievalText(card, messages) {
+  const st = currentLoreState;
+  if (!st) return '';
+  const recent = String(messages.slice(-8).join(' ')).toLowerCase();
+  const words = new Set(recent.match(/[\p{L}\d_]{3,}/gu) || []);
+  const entries = [
+    ...(st.charSummaries?.[card.name] || []).map(text => ({ text, type: 'memory' })),
+    ...cardLoreFacts(card).map(text => ({ text, type: 'lore' })),
+  ];
+  const scored = entries.map(e => {
+    const toks = new Set(String(e.text).toLowerCase().match(/[\p{L}\d_]{3,}/gu) || []);
+    let score = 0;
+    for (const w of toks) if (words.has(w)) score++;
+    return { ...e, score };
+  }).filter(e => e.score > 0).sort((a, b) => b.score - a.score).slice(0, 6);
+  if (!scored.length) return '';
+  const lines = ['Below are some random things/facts/happenings/memories that may or may not be relevant to what happens next. You must COMPLETELY IGNORE this stuff if it\'s not relevant the to current situation. Do NOT shoehorn them into the story if they\'re not useful/relevant.'];
+  for (const e of scored) {
+    lines.push(`${e.type === 'memory' ? '* Previous Event (ignore this if it\'s irrelevant): ' : '* Fact (ignore this if it\'s irrelevant): '}${e.text}`);
+  }
+  return lines.join('\n');
+}
+
+let currentLoreState = null;
 
 function promptHistoryLines(history) {
   return history.map(line => {
@@ -627,6 +809,15 @@ function sofiaInitiativeInstruction(card, history, type) {
 }
 
 // --- customCode Киры: /view (суммаризация в скрытый лор) ---
+async function summarizeOldLines(lines, name) {
+  try {
+    const gen = await generateAi({
+      instruction: `Кратко (1–2 предложения, без выдумывания) перескажи эти более ранние реплики из чата с ${name} так, чтобы сохранить факты для будущих ответов:\n\n${lines.join('\n')}`,
+      stopSequences: ['\n\n'], label: `${name} · сжатие памяти`,
+    });
+    return String(gen.text || '').trim().slice(0, 400) || null;
+  } catch (e) { return null; }
+}
 async function kiraView(st, card, history, dateLabel) {
   const text = history.map(line => {
     const idx = line.indexOf(': ');
@@ -645,9 +836,11 @@ async function kiraView(st, card, history, dateLabel) {
   ].join('\n');
   const gen = await generateAi({ instruction, stopSequences: ['\n\n'], label: 'Кира · /view суммаризация' });
   const summary = gen.text || `[${dateLabel}] Не удалось создать суммаризацию. #ошибка`;
-  st.charLore[card.name] = String(st.charLore[card.name] || '') + `\n• ${summary}`;
-  if (st.charLore[card.name].length > 6000) st.charLore[card.name] = st.charLore[card.name].slice(-6000);
+  // Как в customCode Киры: запись добавляется в постоянное системное сообщение [[Lore]],
+  // видимое AI всем персонажам этого чата, а старые сообщения очищаются.
+  addLoreEntry(st, summary, card.name);
   history.splice(0, history.length);
+  st.charSummaries[card.name] = [];
   try {
     const key = 'perchance_lore_entries';
     const existing = JSON.parse(localStorage.getItem(key) || '[]');
@@ -697,7 +890,8 @@ async function generatePhoto({ prompt, card = null, caption = '' }) {
   }
   try {
     const generateImage = await waitForImagePlugin();
-    const prefix = cleanCardText(card?.imagePromptPrefix || '', card?.name || 'Кира');
+    const appearance = card?.imagePromptPrefix ? '' : appearanceFromCard(card);
+    const prefix = cleanCardText(card?.imagePromptPrefix || appearance || '', card?.name || 'Кира');
     const suffix = cleanCardText(card?.imagePromptSuffix || '', card?.name || 'Кира');
     let full = `${prefix} ${rawPrompt} ${suffix}`.replace(/\s+/g, ' ').trim();
     full = applyImageTriggers(full, card?.imagePromptTriggers || '');
@@ -768,8 +962,9 @@ async function generateImagePersonaResponse(st, userText, job, contextCard = nul
   const personaCaption = gen.text
     .replace(new RegExp('^\\[\\[' + escapeRe(card.name) + '[^\\]]*\\]\\]:\\s*', 'i'), '')
     .replace(/<image>[\s\S]*?<\/image>/gi, '').replace(/\s+/g, ' ').trim();
-  // Для селфи Киры сохраняем её фирменный imagePromptPrefix/Suffix из карточки.
-  const imageCard = contextCard?.imagePromptPrefix ? contextCard : card;
+  // Для фото в режиме персонажа держим его внешность из карточки (Кира: свой префикс, София: «Внешность»).
+  const imageCard = contextCard && contextCard.key !== 'image-generator' ? contextCard : card;
+  const isContextChar = !!contextCard && contextCard.key !== 'image-generator';
   const photoResult = await generatePhoto({
     prompt,
     card: {
@@ -778,7 +973,7 @@ async function generateImagePersonaResponse(st, userText, job, contextCard = nul
         ? imageCard.imagePromptSuffix || ''
         : `${imageCard.imagePromptSuffix || ''} ${card.imagePromptSuffix || ''}`.trim(),
     },
-    caption: personaCaption || undefined,
+    caption: isContextChar ? `📸 ${String(request).slice(0, 140)}` : (personaCaption || undefined),
   });
   const reply = photoResult.text;
   const cleanUser = cleanMemoryText(request);
@@ -848,25 +1043,34 @@ async function buildCharacterResponse(st, userText, job) {
     P.threshold = rollThreshold(score);
   } else {
     const build = (histLines) => {
-      const lore = stLoreFor(card);
       const msgs = [
+        ...(st.charSummaries?.[card.name] || []).map(s => `[[Summary (earlier events, ignore the writing style)]]: ${s}`),
         ...promptHistoryLines(histLines),
         ...(isProactive ? [] : [`[[Игрок]]: ${userText}`]),
       ];
       task = isProactive
         ? `Напиши next сообщение от ${card.name}: пиши первой в образе, коротко и живо, с учётом времени и места (${clock(st)} · ${st.place}), без ответа на воображаемое сообщение. Не говори за игрока.`
-        : `Your task is to write ${card.name}'s next message in this chat in response to the player's message.`;
+        : `Your task is to write the next 3 messages in this chat.`;
       return buildAiCharInstruction(card, {
         messages: msgs,
         task,
         withImageNote: true,
-        extraNote: lore ? `<LORE>\n${lore}\n</LORE>\nКонтекст времени и места: ${clock(st)} · ${st.place}` : '',
+        extraNote: `Контекст времени и места: ${clock(st)} · ${st.place}`,
       });
     };
     instruction = build(history);
     const meta = (await waitForAiPlugin())({ getMetaObject: true });
-    while (meta.countTokens(instruction) > budget && history.length > 2) {
-      history.splice(0, 2);
+    const limit = meta.idealMaxContextTokens ? Math.min(meta.idealMaxContextTokens * 0.9, 7600) : budget;
+    while (meta.countTokens(instruction) > limit && history.length > 4) {
+      const dropped = history.splice(0, 4);
+      if ((card.autoGenerateMemories || 'none') !== 'none') {
+        const summary = await summarizeOldLines(dropped, card.name);
+        if (summary) {
+          if (!Array.isArray(st.charSummaries[card.name])) st.charSummaries[card.name] = [];
+          st.charSummaries[card.name].push(summary);
+          st.charSummaries[card.name] = st.charSummaries[card.name].slice(-4);
+        }
+      }
       instruction = build(history);
     }
     startWith = `[[${card.name} (using the REMINDER)]]:`;
@@ -881,6 +1085,7 @@ async function buildCharacterResponse(st, userText, job) {
   let reply = String(gen?.text || '')
     .replace(new RegExp('^\\[\\[' + escapeRe(card.name) + '[^\\]]*\\]\\]:\\s*', 'i'), '')
     .replace(new RegExp('^' + escapeRe(card.name) + ':\\s*', 'i'), '')
+    .replace(/\n\[\[[\s\S]*$/, '')
     .trim();
 
   // Счётчик реплик для PROACTIVE ENGINE v3.2 (София) и лора (Кира).
@@ -889,12 +1094,19 @@ async function buildCharacterResponse(st, userText, job) {
     P.aiCountSinceLast += 1;
   }
 
-  // customCode/roleInstruction Киры: маркеры [SELFIE: ...] и [VIDEO: ...] → фото.
+  // Маркеры [SELFIE: ...] / [VIDEO: ...] и тег <image>...</image> из IMAGE_MENTION_NOTE → фото,
+  // а также прямая просьба прислать фото/селфи у любого персонажа (включая Софию).
   let photo = null;
-  const marker = reply.match(/\[(SELFIE|VIDEO):\s*([\s\S]*?)\]/i);
-  if (marker) {
-    const caption = reply.replace(marker[0], '').trim();
-    const result = await generatePhoto({ prompt: marker[2].trim(), card });
+  const marker = reply.match(/\[(SELFIE|VIDEO):\s*([\s\S]*?)\]/i)
+    || reply.match(/<image>([\s\S]*?)<\/image>/i);
+  const asksPhoto = !isProactive && PHOTO_REQUEST_RE.test(userText);
+  if (marker || asksPhoto) {
+    const prompt = marker
+      ? (marker[2] !== undefined ? marker[2].trim() : marker[1].trim())
+      : String(userText).replace(/^\/(image|photo|img|фото|картинка)\s*/i, '').trim();
+    let caption = marker ? reply.replace(marker[0], '').trim() : reply;
+    caption = caption.replace(/<image>[\s\S]*?<\/image>/gi, '').replace(/\s+/g, ' ').trim();
+    const result = await generatePhoto({ prompt, card, caption: caption || undefined });
     reply = result.text;
     photo = result.photo;
     if (photo && caption) photo.caption = caption;
@@ -934,7 +1146,7 @@ async function buildResponse(st, userText, ctx) {
 }
 
 function addFeed(entry) {
-  cfg.feed.push({ ...entry, ts: Date.now() });
+  cfg.feed.push({ ...entry, id: crypto.randomUUID(), ts: Date.now() });
   if (cfg.feed.length > 60) cfg.feed = cfg.feed.slice(-60);
   save();
   renderFeed();
@@ -986,6 +1198,12 @@ function renderFeed() {
       btn.onclick = () => showPromptModal(item.prompt);
       meta.append(btn);
     }
+    const delBtn = document.createElement('button');
+    delBtn.className = 'delMsgBtn';
+    delBtn.textContent = '🗑';
+    delBtn.title = 'Удалить это сообщение из ленты и истории';
+    delBtn.onclick = () => deleteFeedItem(item.id);
+    meta.append(delBtn);
     d.append(meta);
     const body = document.createElement('div');
     body.textContent = item.text;
@@ -1013,6 +1231,35 @@ function renderFeed() {
   el.scrollTop = el.scrollHeight;
 }
 
+function deleteFeedItem(id) {
+  const idx = cfg.feed.findIndex(x => x.id === id);
+  if (idx < 0) return;
+  const item = cfg.feed[idx];
+  if (item.tgMessageId || item.tgUserMessageId) {
+    if (cfg.connected && cfg.workerUrl && cfg.bridgeToken) {
+      apiFetch(cfg.workerUrl.replace(/\/$/, '') + '/api/delete', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.bridgeToken },
+        body: JSON.stringify({ chatId: item.chatId || cfg.lastChatId, botMessageId: item.tgMessageId, userMessageId: item.tgUserMessageId }),
+      }).catch(e => console.warn('Delete in Telegram failed:', e));
+    }
+  }
+  cfg.feed.splice(idx, 1);
+  // Убираем из памяти диалога, чтобы удалённая реплика не уходила модели.
+  const text = String(item.text || '').trim();
+  if (text) {
+    const st = getWorld(item.chatId || cfg.lastChatId);
+    for (const arr of [st.messages, ...Object.values(st.charMessages || {})]) {
+      for (let i = arr.length - 1; i >= 0; i--) {
+        const line = String(arr[i] || '');
+        if (line === text || line.endsWith(': ' + text) || line.startsWith('Игрок: ') && line.slice(7) === text) arr.splice(i, 1);
+      }
+    }
+  }
+  save();
+  renderFeed();
+}
+
 function renderState() {
   const st = getWorld(cfg.lastChatId);
   $('modeEl').textContent = st.mode === 'character' ? `💬 ${st.character || 'персонаж'}` : '🏙️ Город';
@@ -1021,9 +1268,13 @@ function renderState() {
   $('placeEl').textContent = st.place;
   $('dialogEl').textContent = st.dialog ? `${st.dialog.participants.join(', ')} @ ${st.dialog.place || st.place}` : 'не открыт';
   $('worldEl').textContent = `${world.locations.length} локаций · ${world.people.length} жителей · ${world.events.length} событий`;
+  $('loreEl').textContent = `${(st.lore || []).length + loadSavedLoreEntries().length} записей · лор читают все персонажи`;
   const chips = $('sectionChipsEl');
   chips.replaceChildren();
-  for (const [label, cmd] of [['🏙️ Город', '/city'], ['💬 Кира', '/char Кира'], ['💬 София', '/char София']]) {
+  for (const [label, cmd] of [
+    ['🏙️ Город', '/city'], ['💬 Кира', '/char Кира'], ['💬 София', '/char София'],
+    ['🆕 Новый диалог', '/new'], ['🔄 Обновить перса', '/refreshchar'], ['📚 Лор', '/lore'],
+  ]) {
     const b = document.createElement('button');
     b.textContent = label;
     b.onclick = () => testMessage(cmd);
@@ -1071,19 +1322,69 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
     const mode = job.mode || 'city';
     st.mode = mode;
     if (job.character) st.character = job.character;
-    addFeed({ kind: 'user', tag: `${tag === 'Telegram' ? (mode === 'character' ? (job.character || 'Персонаж') : 'Telegram') : tag} · ${job.chatId}`, text: userText });
+    addFeed({
+      kind: 'user', tag: `${tag === 'Telegram' ? (mode === 'character' ? (job.character || 'Персонаж') : 'Telegram') : tag} · ${job.chatId}`,
+      text: userText, chatId: job.chatId,
+      tgMessageId: !isTest ? job.placeholderId : null,
+      tgUserMessageId: !isTest ? job.userMessageId : null,
+    });
 
     let buttons, replyTag, info = null, photo = null;
     const isImagePersona = /18 image generator/i.test(job.character || st.character || '');
-    if (isImageJob || isImagePersona) {
+    const cmd = normalizeCommand(userText);
+    const arg = commandArg(userText);
+    if (job.kind === 'reset' || cmd === '/new' || cmd === '/newchat') {
+      const scope = String(job.resetScope || arg || '').toLowerCase();
+      const who = st.character || 'Кира';
+      if (scope === 'all' || mode !== 'character') {
+        st.charMessages = {}; st.charSummaries = {}; st.messages = [];
+        st.charProactive = {}; st.charLore = {}; st.lore = [];
+      } else {
+        if (st.charMessages) delete st.charMessages[who];
+        if (st.charSummaries) delete st.charSummaries[who];
+        if (st.charProactive) delete st.charProactive[who];
+        st.lore = [];
+      }
+      try { localStorage.removeItem('perchance_lore_entries'); } catch (e) {}
+      st.lastResponse = `🆕 Новый диалог с пустой памятью${mode === 'character' ? ` с ${who}` : '»'}. Предыдущая история, лор и сводки очищены.`;
+      replyTag = 'Память';
+      buttons = deriveButtons({ section: mode === 'character' ? 'char' : 'main', mode, text: st.lastResponse });
+    } else if (job.kind === 'lore' || cmd === '/lore') {
+      const sub = arg.trim();
+      if (/^(clear|сброс|очистить)$/i.test(sub)) {
+        st.lore = [];
+        try { localStorage.removeItem('perchance_lore_entries'); } catch (e) {}
+        st.lastResponse = '📚 Лор чата очищен.';
+      } else if (sub) {
+        addLoreEntry(st, sub, st.character || 'Игрок');
+        st.lastResponse = `📚 Запись добавлена в лор (всего ${st.lore.length}): ${sub.slice(0, 200)}`;
+      } else {
+        const lines = [
+          ...(st.lore || []).map(e => `• ${e.text}`),
+          ...loadSavedLoreEntries().map(e => `• ${e.text}`),
+        ];
+        st.lastResponse = lines.length ? `📚 Лор чата (${lines.length}):\n${lines.slice(-15).join('\n')}` : '📚 Лор пока пуст. Добавьте: /lore <текст> или /view для Киры.';
+      }
+      replyTag = 'Лор';
+      buttons = deriveButtons({ section: mode === 'character' ? 'char' : 'main', mode, text: st.lastResponse });
+    } else if (job.kind === 'charload' || cmd === '/refreshchar' || cmd === '/reloadchar' || cmd === '/loadchar' || (cmd === '/char' && /^https?:\/\//i.test(arg))) {
+      const url = cmd === '/loadchar' ? arg : (cmd === '/char' ? arg : '');
+      const target = job.character || st.character || 'Кира';
+      const card = await refreshCharacter(target, url);
+      if (url) { st.mode = 'character'; st.character = card.name; }
+      else if (mode === 'character') st.character = card.name;
+      st.lastResponse = `🔄 Карточка «${card.name}» подтянута динамически (${card.roleInstruction.length} симв. описания, ${card.reminderMessage.length} симв. ремайндера, ${card.initialMessages.length} initial, ${card.customCode.length} симв. кода).`;
+      replyTag = card.name;
+      buttons = deriveButtons({ section: 'char', mode: st.mode, text: st.lastResponse });
+    } else if (isImageJob || isImagePersona) {
       const contextCard = !isImagePersona && st.character ? await getCharacter(st.character) : null;
       const resp = await generateImagePersonaResponse(st, userText, job, contextCard);
       st.lastResponse = resp.text;
-      st.character = resp.card.name;
+      st.character = contextCard ? contextCard.name : resp.card.name;
       st.section = 'char';
       info = resp.info;
       photo = resp.photo;
-      replyTag = '18 image generator 💋 🔥';
+      replyTag = contextCard ? contextCard.name : '18 image generator 💋 🔥';
       buttons = deriveButtons({
         section: 'char', mode: 'character', text: st.lastResponse,
         extraButtons: [{ label: '🖼️ Ещё фото', cmd: '/image ' + (commandArg(userText) || 'селфи') }],
@@ -1128,7 +1429,8 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
     }
     save();
 
-    addFeed({ kind: '', tag: replyTag, text: st.lastResponse, section: st.section, buttons, prompt: info, photo });
+    addFeed({ kind: '', tag: replyTag, text: st.lastResponse, section: st.section, buttons, prompt: info, photo, chatId: job.chatId });
+    const feedEntry = cfg.feed[cfg.feed.length - 1];
 
     if (!isTest && cfg.connected && cfg.workerUrl && cfg.bridgeToken && job.id) {
       const payload = {
@@ -1160,6 +1462,8 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.ok) console.warn('Result delivery failed:', data);
+      if (data.messageId) feedEntry.tgMessageId = data.messageId;
+      save();
     }
     renderState();
     renderKeyboardPreview(buttons);
@@ -1301,6 +1605,15 @@ async function init() {
   $('testInput').addEventListener('keydown', e => {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('testSendBtn').click(); }
   });
+  $('newDialogBtn').onclick = () => testMessage('/new');
+  $('refreshCharBtn').onclick = () => testMessage('/refreshchar');
+  $('loreBtn').onclick = () => testMessage('/lore');
+  $('loadCharBtn').onclick = () => {
+    const url = $('charUrlInput').value.trim();
+    if (!url) return;
+    $('charUrlInput').value = '';
+    testMessage('/loadchar ' + url);
+  };
 
   try {
     world = await (await fetch('src/world/world.json')).json();
