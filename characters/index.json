@@ -1,14 +1,20 @@
 [
- {
-  "id": "kira",
-  "name": "Кира",
-  "file": "src/characters/kira.json",
-  "section": "char"
- },
- {
-  "id": "sofia",
-  "name": "София",
-  "file": "src/characters/sofia.json",
-  "section": "char"
- }
+  {
+    "id": "kira",
+    "name": "Кира",
+    "file": "src/characters/kira.json",
+    "section": "char"
+  },
+  {
+    "id": "sofia",
+    "name": "София",
+    "file": "src/characters/sofia.json",
+    "section": "char"
+  },
+  {
+    "id": "image-generator",
+    "name": "18 image generator 💋 🔥",
+    "file": "src/characters/image-generator.json",
+    "section": "image"
+  }
 ]
