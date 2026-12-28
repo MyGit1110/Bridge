@@ -7,6 +7,7 @@ bindings = [
   { name = "HUB", class_name = "BridgeHub" }
 ]
 
+
 [[migrations]]
 tag = "v1"
-new_classes = ["BridgeHub"]
+new_sqlite_classes = ["BridgeHub"]
