@@ -144,6 +144,7 @@ const HELP_TEXT = [
   '⚡ /initiative, /resetproactive, /proactiveinfo — PROACTIVE ENGINE Софии',
   '',
   '👥 /general [Имя1, Имя2] — общий чат; /genadd, /genremove, /genactive, /genpassive — состав и активные/пассивные',
+  '🎭 /background [Имя] — фоновый состав (участвует в сцене, не говорит); /create Имя — создать из них персонажа для диалога',
   '🎬 /scenario [текст|auto] — сценарный режим: сначала сценарий, затем участники из добавленных персов; /scenadd, /scenstart, /scenrun, /scenreply, /scenmulti, /scenreset',
   'В режиме персонажа любой свободный текст — реплика ему.',
 ].join('\n');
@@ -155,6 +156,8 @@ const COMMAND_SECTION = {
   '/genremove': 'char', '/gendel': 'char', '/убрать': 'char',
   '/genactive': 'char', '/genon': 'char', '/активен': 'char',
   '/genpassive': 'char', '/genoff': 'char', '/пассивен': 'char',
+  '/create': 'char', '/gencreate': 'char', '/создать': 'char', '/персонаж': 'char',
+  '/background': 'char', '/bg': 'char', '/фон': 'char', '/cast': 'char',
   '/scenario': 'scenario', '/сценарий': 'scenario', '/scene': 'scenario',
   '/scenadd': 'scenario', '/scenstart': 'scenario', '/scenrun': 'scenario',
   '/scenreply': 'scenario', '/scenmulti': 'scenario', '/scenreset': 'scenario',
@@ -213,6 +216,8 @@ const GENERAL_ROSTER_CMDS = new Set([
   '/genremove', '/gendel', '/убрать',
   '/genactive', '/genon', '/активен',
   '/genpassive', '/genoff', '/пассивен',
+  '/create', '/gencreate', '/создать', '/персонаж',
+  '/background', '/bg', '/фон', '/cast',
 ]);
 function generalActiveNames(st) {
   const names = Array.isArray(st?.generalParticipants) && st.generalParticipants.length ? st.generalParticipants : ['Кира', 'София'];
@@ -406,12 +411,13 @@ function deriveButtons({ section = 'main', text = '', state = {}, extraButtons =
       .filter(n => !participants.includes(n));
     const buttons = [
       { label: '👥 Участники', cmd: '/general' },
-      ...participants.slice(0, 4).map(n => ({
+      ...participants.slice(0, 3).map(n => ({
         label: (active.includes(n) ? '🗣 ' : '👀 ') + n,
         cmd: (active.includes(n) ? '/genpassive ' : '/genactive ') + n,
       })),
+      { label: '🎭 Фоновые', cmd: '/background' },
       ...candidates.slice(0, 1).map(n => ({ label: '➕ ' + n, cmd: '/genadd ' + n })),
-      { label: '🖼️ Фото', cmd: '/image ' + (/^[👥➕👀🗣]/.test(String(text || '').trim()) ? 'селфи' : commandArg(text).split('\n')[0].slice(0, 40) || 'селфи') },
+      { label: '🖼️ Фото', cmd: '/image ' + (/^[👥➕👀🗣🎭✅➖]/.test(String(text || '').trim()) ? 'селфи' : commandArg(text).split('\n')[0].slice(0, 40) || 'селфи') },
       { label: '💬 Личный чат', cmd: '/char' },
       { label: '🏙️ К Городу', cmd: '/city' },
       { label: '🔄 Меню', cmd: '/menu' },
@@ -545,7 +551,9 @@ function respondLocally(commandText, st) {
   }
   if (st.mode === 'general') {
     if (GENERAL_ROSTER_CMDS.has(cmd)) {
-      return { text: `👥 <b>Общий чат</b>\n${generalRosterLine(st)}\nНапишите свободно — ответит активный по очереди, или @Имя, чтобы обратиться лично. /genadd Имя — добавить, /genremove Имя — убрать, /genactive / /genpassive — сменить роль.`, section: 'char', isHtml: true };
+      return cmd === '/create' || cmd === '/gencreate' || cmd === '/создать' || cmd === '/персонаж'
+        ? { text: 'Для создания персонажа из фонового состава нужна открытая вкладка моста (Perchance). /background — список.', section: 'char' }
+        : { text: `👥 <b>Общий чат</b>\n${generalRosterLine(st)}\nНапишите свободно — ответит активный по очереди, или @Имя, чтобы обратиться лично. /genadd Имя — добавить, /genremove Имя — убрать, /genactive / /genpassive — сменить роль. /background — фоновые персонажи, /create Имя — создать персонажа.`, section: 'char', isHtml: true };
     }
     const who = pick(generalActiveNames(st));
     const line = who === 'Кира'
@@ -1482,6 +1490,8 @@ export default {
         { command: 'genremove', description: 'Убрать участника из общего чата' },
         { command: 'genactive', description: 'Сделать участника активным' },
         { command: 'genpassive', description: 'Сделать участника пассивным' },
+        { command: 'background', description: 'Фоновые персонажи общего чата' },
+        { command: 'create', description: 'Создать персонажа из фонового состава' },
         { command: 'scenario', description: 'Сценарный режим: сценарий → участники → ход' },
         { command: 'city', description: 'Вернуться к «Городу»' },
         { command: 'proactive', description: 'Ход персонажа сейчас' },
