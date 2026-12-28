@@ -88,6 +88,26 @@ function getHistory(st, mode = 'city', character = '') {
   return st.messages;
 }
 
+// Начало диалога: стираем старые сообщения из ленты и всю память персонажа/лора.
+function resetDialogueMemory(st, { scope = 'all', who = '', chatId } = {}) {
+  const chatKey = String(chatId ?? cfg.lastChatId);
+  cfg.feed = cfg.feed.filter(e => String(e.chatId || cfg.lastChatId) !== chatKey);
+  st.messages = [];
+  st.charLore = {};
+  st.lore = [];
+  st._loreMigrated = true;
+  if (scope === 'all') {
+    st.charMessages = {};
+    st.charSummaries = {};
+    st.charProactive = {};
+  } else {
+    for (const map of [st.charMessages, st.charSummaries, st.charProactive]) {
+      if (map && who) delete map[who];
+    }
+  }
+  try { localStorage.removeItem('perchance_lore_entries'); } catch (e) {}
+}
+
 const CARD_TTL_MS = 10 * 60 * 1000;
 const CARD_FETCH_TIMEOUT_MS = 9000;
 
@@ -601,6 +621,20 @@ function visibleInitialMessages(card) {
   // initialMessages с hiddenFrom:["ai"] в движке не попадают в промт (например, подсказка UI Софии).
   return (card.initialMessages || []).filter(m => !(m.hiddenFrom || []).includes('ai'));
 }
+// В начале диалога просим модель выполнить сценарий старта из initialMessages
+// (у Киры — дата/время и выбор одного из 3 вариантов начала), а не продолжать старую переписку.
+function startScenarioDirective(card) {
+  const scenario = visibleInitialMessages(card)
+    .filter(m => m.author === 'system')
+    .map(m => cleanCardText(m.content, card.name)).join('\n');
+  if (/3 варианта начала|Начинаешь диалог с даты и времени/i.test(scenario)) {
+    return {
+      task: `Напиши первое сообщение от ${card.name} в самом начале диалога. Строго следуй сценарию из сообщения [[System]] в <MESSAGES>: начни с даты и времени в формате [ДД.ММ.ГГ. ЧЧ:ММ, место], затем дай пользователю выбрать один из 3 вариантов начала (1. анонимный чат, 2. познакомились в общей компании, 3. давно переписываетесь). Не выбирай вариант за пользователя, не пиши за игрока, не продолжай прошлую переписку.`,
+      skipTimeNote: true,
+    };
+  }
+  return null;
+}
 function formatMessagesText(lines, name) {
   return lines.join('\n\n') || '(Nothing yet. You\'re writing the start of the chat.)';
 }
@@ -1010,6 +1044,7 @@ async function buildCharacterResponse(st, userText, job) {
   currentLoreState = st;
   const history = getHistory(st, 'character', card.name);
   const isProactive = job.kind === 'proactive';
+  const isGreeting = job.kind === 'greeting' || job.start === true;
   const cmd = normalizeCommand(userText);
   const arg = commandArg(userText);
 
@@ -1062,19 +1097,21 @@ async function buildCharacterResponse(st, userText, job) {
     P.threshold = rollThreshold(score);
   } else {
     const build = (histLines) => {
+      const start = (isGreeting || histLines.length === 0) ? startScenarioDirective(card) : null;
       const msgs = [
         ...(st.charSummaries?.[card.name] || []).map(s => `[[Summary (earlier events, ignore the writing style)]]: ${s}`),
         ...promptHistoryLines(histLines),
-        ...(isProactive ? [] : [`[[Игрок]]: ${userText}`]),
+        ...((isProactive || isGreeting) ? [] : [`[[Игрок]]: ${userText}`]),
       ];
-      task = isProactive
-        ? `Напиши next сообщение от ${card.name}: пиши первой в образе, коротко и живо, с учётом времени и места (${clock(st)} · ${st.place}), без ответа на воображаемое сообщение. Не говори за игрока.`
-        : `Your task is to write the next 3 messages in this chat.`;
+      task = start ? start.task
+        : isProactive
+          ? `Напиши next сообщение от ${card.name}: пиши первой в образе, коротко и живо, с учётом времени и места (${clock(st)} · ${st.place}), без ответа на воображаемое сообщение. Не говори за игрока.`
+          : `Your task is to write the next 3 messages in this chat.`;
       return buildAiCharInstruction(card, {
         messages: msgs,
         task,
         withImageNote: true,
-        extraNote: `Контекст времени и места: ${clock(st)} · ${st.place}`,
+        extraNote: start?.skipTimeNote ? '' : `Контекст времени и места: ${clock(st)} · ${st.place}`,
       });
     };
     instruction = build(history);
@@ -1108,7 +1145,7 @@ async function buildCharacterResponse(st, userText, job) {
     .trim();
 
   // Счётчик реплик для PROACTIVE ENGINE v3.2 (София) и лора (Кира).
-  if (card.key === 'sofia') {
+  if (card.key === 'sofia' && !isGreeting) {
     const P = charProactiveState(st, card.name, card);
     P.aiCountSinceLast += 1;
   }
@@ -1135,7 +1172,7 @@ async function buildCharacterResponse(st, userText, job) {
   if (!reply && !photo) reply = card.name === 'Кира'
     ? 'бля, связь подсекла… ну давай, пиши ещё раз, я тут 😏'
     : 'Прости, мысль рассыпалась. Давай с начала — ты был на чём-то интересном?';
-  if (!isProactive && !IMAGE_COMMANDS.has(cmd)) {
+  if (!isProactive && !isGreeting && !IMAGE_COMMANDS.has(cmd)) {
     const cleanUser = cleanMemoryText(userText);
     if (cleanUser) history.push('Игрок: ' + cleanUser);
   }
@@ -1364,33 +1401,46 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
     const mode = job.mode || 'city';
     st.mode = mode;
     if (job.character) st.character = job.character;
-    addFeed({
-      kind: 'user', tag: `${tag === 'Telegram' ? (mode === 'character' ? (job.character || 'Персонаж') : 'Telegram') : tag} · ${job.chatId}`,
-      text: userText, chatId: job.chatId,
-      tgMessageId: !isTest ? job.placeholderId : null,
-      tgUserMessageId: !isTest ? job.userMessageId : null,
-    });
+    const cmd = normalizeCommand(userText);
+    const arg = commandArg(userText);
+    const isStart = job.start === true || job.kind === 'greeting'
+      || job.kind === 'reset' || cmd === '/new' || cmd === '/newchat' || cmd === '/reset';
+    if (isStart) {
+      resetDialogueMemory(st, {
+        scope: String(job.resetScope || arg || 'all').toLowerCase() === 'current' && mode === 'character' && job.kind !== 'greeting' && !job.start ? 'current' : 'all',
+        who: st.character || 'Кира', chatId: job.chatId,
+      });
+    }
+    if (!(job.kind === 'greeting' || job.start === true)) {
+      addFeed({
+        kind: 'user', tag: `${tag === 'Telegram' ? (mode === 'character' ? (job.character || 'Персонаж') : 'Telegram') : tag} · ${job.chatId}`,
+        text: userText, chatId: job.chatId,
+        tgMessageId: !isTest ? job.placeholderId : null,
+        tgUserMessageId: !isTest ? job.userMessageId : null,
+      });
+    }
 
     let buttons, replyTag, info = null, photo = null;
     const isImagePersona = /18 image generator/i.test(job.character || st.character || '');
-    const cmd = normalizeCommand(userText);
-    const arg = commandArg(userText);
-    if (job.kind === 'reset' || cmd === '/new' || cmd === '/newchat') {
-      const scope = String(job.resetScope || arg || '').toLowerCase();
+    if (isStart && !(job.kind === 'lore' || cmd === '/lore')) {
       const who = st.character || 'Кира';
-      if (scope === 'all' || mode !== 'character') {
-        st.charMessages = {}; st.charSummaries = {}; st.messages = [];
-        st.charProactive = {}; st.charLore = {}; st.lore = [];
+      if (mode === 'character' && !isImagePersona && (job.start || job.kind === 'greeting')) {
+        const resp = await buildCharacterResponse(st, userText, { ...job, kind: 'greeting', start: true });
+        st.character = resp.card.name;
+        st.lastResponse = resp.text;
+        st.section = 'char';
+        info = resp.info;
+        photo = resp.photo;
+        replyTag = resp.card.name;
+        buttons = deriveButtons({
+          section: 'char', mode: 'character', text: st.lastResponse,
+          extraButtons: (resp.card.quick || []).map(([label, cmd]) => ({ label, cmd })),
+        });
       } else {
-        if (st.charMessages) delete st.charMessages[who];
-        if (st.charSummaries) delete st.charSummaries[who];
-        if (st.charProactive) delete st.charProactive[who];
-        st.lore = [];
+        st.lastResponse = `🆕 Новый диалог с пустой памятью${mode === 'character' ? ` с ${who}` : ''}: старые сообщения, история, лор и сводки удалены.`;
+        replyTag = 'Память';
+        buttons = deriveButtons({ section: mode === 'character' ? 'char' : 'main', mode, text: st.lastResponse });
       }
-      try { localStorage.removeItem('perchance_lore_entries'); } catch (e) {}
-      st.lastResponse = `🆕 Новый диалог с пустой памятью${mode === 'character' ? ` с ${who}` : '»'}. Предыдущая история, лор и сводки очищены.`;
-      replyTag = 'Память';
-      buttons = deriveButtons({ section: mode === 'character' ? 'char' : 'main', mode, text: st.lastResponse });
     } else if (job.kind === 'lore' || cmd === '/lore') {
       const sub = arg.trim();
       if (/^(clear|сброс|очистить)$/i.test(sub)) {
@@ -1525,9 +1575,11 @@ async function testMessage(text) {
   const [mode, character] = sel.split(':');
   const chatId = mode === 'character' ? `local:${character}` : 'local';
   const isImg = /18 image generator/i.test(character || '') || IMAGE_COMMANDS.has(normalizeCommand(text));
+  const isReset = /^\/(new|newchat|reset)\b/i.test(text.trim());
   await processJob({
     chatId, text: text.trim(), mode, character,
-    kind: isImg ? 'image' : 'message',
+    kind: isImg ? 'image' : (isReset && mode === 'character') ? 'greeting' : 'message',
+    start: isReset && mode === 'character',
   }, { isTest: true, tag: 'Локальный тест' });
 }
 
