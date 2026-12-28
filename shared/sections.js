@@ -151,6 +151,7 @@ export const HELP_TEXT = [
   '💾 /mem, /savemem, /summary, /lore — память',
   '🖼️ /image, /face — изображения',
   '👥 /general [Имя1, Имя2] — общий чат; /genadd, /genremove, /genactive, /genpassive — состав и активные/пассивные',
+  '🎭 /background [Имя] — фоновый состав; /create Имя — создать из них персонажа для диалога',
   '🎬 /scenario [текст|auto] — отдельный сценарный режим: сценарий → участники → ответ / запуск / все ответят',
   '🔄 /menu — главное меню',
   '',
@@ -164,6 +165,8 @@ const COMMAND_SECTION = {
   '/genremove': 'char', '/gendel': 'char', '/убрать': 'char',
   '/genactive': 'char', '/genon': 'char', '/активен': 'char',
   '/genpassive': 'char', '/genoff': 'char', '/пассивен': 'char',
+  '/create': 'char', '/gencreate': 'char', '/создать': 'char', '/персонаж': 'char',
+  '/background': 'char', '/bg': 'char', '/фон': 'char', '/cast': 'char',
   '/scenario': 'scenario', '/сценарий': 'scenario', '/scene': 'scenario',
   '/scenadd': 'scenario', '/scenstart': 'scenario', '/scenrun': 'scenario',
   '/scenreply': 'scenario', '/scenmulti': 'scenario', '/scenreset': 'scenario',
@@ -293,12 +296,13 @@ export function deriveButtons({ section = 'main', text = '', state = {}, extraBu
       .filter(n => !participants.includes(n));
     const buttons = [
       { label: '👥 Участники', cmd: '/general' },
-      ...participants.slice(0, 4).map(n => ({
+      ...participants.slice(0, 3).map(n => ({
         label: (active.includes(n) ? '🗣 ' : '👀 ') + n,
         cmd: (active.includes(n) ? '/genpassive ' : '/genactive ') + n,
       })),
+      { label: '🎭 Фоновые', cmd: '/background' },
       ...candidates.slice(0, 1).map(n => ({ label: '➕ ' + n, cmd: '/genadd ' + n })),
-      { label: '🖼️ Фото', cmd: '/image ' + (/^[👥➕👀🗣]/.test(String(text || '').trim()) ? 'селфи' : commandArg(text).split('\n')[0].slice(0, 40) || 'селфи') },
+      { label: '🖼️ Фото', cmd: '/image ' + (/^[👥➕👀🗣🎭✅➖]/.test(String(text || '').trim()) ? 'селфи' : commandArg(text).split('\n')[0].slice(0, 40) || 'селфи') },
       { label: '💬 Личный чат', cmd: '/char' },
       { label: '🏙️ К Городу', cmd: '/city' },
       { label: '🔄 Меню', cmd: '/menu' },
