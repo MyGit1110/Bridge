@@ -765,7 +765,9 @@ async function generateImagePersonaResponse(st, userText, job, contextCard = nul
   if (hasMinorSubject(prompt)) {
     return { text: 'Генерирую изображения только со взрослыми персонажами (18+). Опишите взрослого персонажа.', card, history, info: gen.info, photo: null };
   }
-  const personaCaption = gen.text.replace(/<image>[\s\S]*?<\/image>/gi, '').replace(/\s+/g, ' ').trim();
+  const personaCaption = gen.text
+    .replace(new RegExp('^\\[\\[' + escapeRe(card.name) + '[^\\]]*\\]\\]:\\s*', 'i'), '')
+    .replace(/<image>[\s\S]*?<\/image>/gi, '').replace(/\s+/g, ' ').trim();
   // Для селфи Киры сохраняем её фирменный imagePromptPrefix/Suffix из карточки.
   const imageCard = contextCard?.imagePromptPrefix ? contextCard : card;
   const photoResult = await generatePhoto({
