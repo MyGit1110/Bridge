@@ -1,0 +1,3424 @@
+{
+  "note": "Отношения по каждому персу: для каждого персонажа — внутренний JSON по каждому знакомому персу {status, sympathy, crush}. Незнакомые не записываются; при знакомстве добавляются автоматически со статусом 1 (знакомы) и симпатией 0. У пары (6) симпатия индивидуальная, у всех остальных считается с нуля. Краш у каждого свой (1–10).",
+  "statuses": [
+    "незнакомы",
+    "знакомы",
+    "друзья",
+    "искра",
+    "секс без чувств",
+    "фетиш бро",
+    "отношения",
+    "родственник"
+  ],
+  "characters": {
+    "Катя Римова": {
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Артём Власов": {
+        "status": 7,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Егор Лебедев": {
+        "status": 2,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Игрок": {
+        "status": 2,
+        "sympathy": 0,
+        "crush": 8
+      }
+    },
+    "Амина Котова": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Артём Власов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Егор Лебедев": {
+        "status": 7,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Игрок": {
+        "status": 7,
+        "sympathy": 0,
+        "crush": 9
+      }
+    },
+    "Алина Соколова": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Артём Власов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Егор Лебедев": {
+        "status": 7,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      }
+    },
+    "Артём Власов": {
+      "Катя Римова": {
+        "status": 7,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Кирилл Антонов": {
+        "status": 7,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Софья Громова": {
+        "status": 7,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Злата Орехова": {
+        "status": 6,
+        "sympathy": 85,
+        "crush": 10
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Милана Глебова": {
+        "status": 6,
+        "sympathy": 84,
+        "crush": 9
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      }
+    },
+    "Максим Орлов": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Артём Власов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      }
+    },
+    "Егор Лебедев": {
+      "Катя Римова": {
+        "status": 2,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Амина Котова": {
+        "status": 7,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Алина Соколова": {
+        "status": 7,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Артём Власов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      }
+    },
+    "Никита Фомин": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Артём Власов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      }
+    },
+    "Дарья Миронова": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Артём Власов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      }
+    },
+    "Полина Крылова": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Артём Власов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      }
+    },
+    "Кирилл Антонов": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Артём Власов": {
+        "status": 7,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Лера Белова": {
+        "status": 6,
+        "sympathy": 82,
+        "crush": 10
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Роман Гусев": {
+        "status": 6,
+        "sympathy": 89,
+        "crush": 7
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      }
+    },
+    "Лера Белова": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Артём Власов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Кирилл Антонов": {
+        "status": 6,
+        "sympathy": 83,
+        "crush": 9
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      }
+    },
+    "Софья Громова": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Артём Власов": {
+        "status": 7,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      }
+    },
+    "Вера Климова": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Артём Власов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Роман Гусев": {
+        "status": 6,
+        "sympathy": 86,
+        "crush": 10
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      }
+    },
+    "Илья Морозов": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Артём Власов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      }
+    },
+    "Настя Романова": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Артём Власов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      }
+    },
+    "Марина Волкова": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Артём Власов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      }
+    },
+    "Ксения Павлова": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Артём Власов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      }
+    },
+    "Денис Савельев": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Артём Власов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Роман Гусев": {
+        "status": 6,
+        "sympathy": 81,
+        "crush": 8
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      }
+    },
+    "Оля Захарова": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Артём Власов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      }
+    },
+    "Паша Егоров": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Артём Власов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      }
+    },
+    "Соня Никифорова": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Артём Власов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      }
+    },
+    "Роман Гусев": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Артём Власов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Кирилл Антонов": {
+        "status": 6,
+        "sympathy": 90,
+        "crush": 8
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Вера Климова": {
+        "status": 6,
+        "sympathy": 94,
+        "crush": 7
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Денис Савельев": {
+        "status": 6,
+        "sympathy": 96,
+        "crush": 7
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      }
+    },
+    "Злата Орехова": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Артём Власов": {
+        "status": 6,
+        "sympathy": 93,
+        "crush": 8
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      }
+    },
+    "Лада Орехова": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Артём Власов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      }
+    },
+    "Милана Глебова": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Артём Власов": {
+        "status": 6,
+        "sympathy": 80,
+        "crush": 10
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Кира Сомова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 8
+      }
+    },
+    "Кира Сомова": {
+      "Катя Римова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Амина Котова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Алина Соколова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Артём Власов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Максим Орлов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Егор Лебедев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Никита Фомин": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Дарья Миронова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Полина Крылова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Кирилл Антонов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Лера Белова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Софья Громова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Вера Климова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Илья Морозов": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Настя Романова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Марина Волкова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Ксения Павлова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      },
+      "Денис Савельев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Оля Захарова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Паша Егоров": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 10
+      },
+      "Соня Никифорова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Роман Гусев": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Злата Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 2
+      },
+      "Лада Орехова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 6
+      },
+      "Милана Глебова": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 7
+      }
+    },
+    "Елена Викторовна Белова": {},
+    "Анна": {
+      "Алёна": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Мария": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      }
+    },
+    "Алёна": {
+      "Анна": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 4
+      },
+      "Мария": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 1
+      }
+    },
+    "Мария": {
+      "Анна": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Алёна": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 9
+      }
+    },
+    "Мира": {
+      "Амина (Ресторан)": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      }
+    },
+    "Амина (Ресторан)": {
+      "Мира": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      }
+    },
+    "Кира": {
+      "София": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 3
+      },
+      "Игрок": {
+        "status": 3,
+        "sympathy": 0,
+        "crush": 5
+      }
+    },
+    "София": {
+      "Кира": {
+        "status": 1,
+        "sympathy": 0,
+        "crush": 5
+      },
+      "Игрок": {
+        "status": 2,
+        "sympathy": 0,
+        "crush": 5
+      }
+    },
+    "Игрок": {
+      "Кира": {
+        "status": 3,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "София": {
+        "status": 2,
+        "sympathy": 0,
+        "crush": 7
+      },
+      "Амина Котова": {
+        "status": 7,
+        "sympathy": 0,
+        "crush": 1
+      },
+      "Катя Римова": {
+        "status": 2,
+        "sympathy": 0,
+        "crush": 6
+      }
+    }
+  }
+}

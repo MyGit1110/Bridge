@@ -16,5 +16,65 @@
     "name": "18 image generator 💋 🔥",
     "file": "src/characters/image-generator.json",
     "section": "image"
+  },
+  {
+    "id": "tarkvin",
+    "name": "Тарквин",
+    "file": "src/characters/tarkvin.json",
+    "section": "char"
+  },
+  {
+    "id": "morvenna",
+    "name": "Морвенна",
+    "file": "src/characters/morvenna.json",
+    "section": "char"
+  },
+  {
+    "id": "elaria",
+    "name": "Элария",
+    "file": "src/characters/elaria.json",
+    "section": "char"
+  },
+  {
+    "id": "dungeon-master",
+    "name": "Dungeon Master",
+    "file": "src/characters/dungeon-master.json",
+    "section": "char"
+  },
+  {
+    "id": "sex-game-sweat",
+    "name": "The Sex Game sweat",
+    "file": "src/characters/sex-game-sweat.json",
+    "section": "char"
+  },
+  {
+    "id": "sophia-en",
+    "name": "Sophia",
+    "file": "src/characters/sophia-en.json",
+    "section": "char"
+  },
+  {
+    "id": "neptune",
+    "name": "Neptune",
+    "file": "src/characters/neptune.json",
+    "section": "char"
+  },
+  {
+    "id": "succubus-curse",
+    "name": "Succubus Curse RPG",
+    "file": "src/characters/succubus-curse.json",
+    "section": "char"
+  },
+  {
+    "id": "ferma",
+    "name": "The ferma",
+    "file": "src/characters/ferma.json",
+    "section": "char"
+  },
+  {
+    "id": "morana",
+    "name": "Morana",
+    "file": "src/characters/morana.json",
+    "section": "char"
   }
 ]

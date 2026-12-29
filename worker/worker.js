@@ -145,9 +145,10 @@ const HELP_TEXT = [
   '',
   '👥 /general [Имя1, Имя2] — общий чат; /genadd, /genremove, /genactive, /genpassive — состав и активные/пассивные',
   '🙈 /genblind Имя — не видит игрока (только сценарий), /gensee Имя — вернуть, /genstatus Имя — цикл 🗣→👀→🙈',
-  '🎭 /background [Имя] — фоновый состав (участвует в сцене, не говорит); /create Имя — создать из них персонажа для диалога',
+  '🎭 /background [Имя] — фоновый состав (участвует в сцене, не говорит); /create Имя [| био] — сгенерировать персонажа из био с таблицей параметров, типажем и фетишами и добавить в общий чат',
   '📜 /genscenario [текст|auto|clear] — сценарий/задача общего чата перед началом',
   '⚡ /genstep [направление] — генератор событий: продвинуть сценарий на шаг; /genauto on|off [мин] — авто-симуляция',
+  '📍 Локации и связь: /move Имя → Локация — переместить, /locs — кто где, /sms Имя <текст> — личное сообщение тому, кто не рядом (другие не видят)',
   '✨ /encounter [Имя] [кому] — встреча с персонажем или сюжетом из /encounters (Тарквин, Морвенна, Элария, Dungeon Master, The Sex Game sweat, Sophia, Neptune, Succubus Curse RPG, The ferma, Morana); /encounters — список. Они появляются в любом сюжете сами, не обязательно игроку.',
   '🏆 /points [Имя ±N|reset] — очки доминации (100 = полный контроль сюжета, «игрушка на поводке»); /relations [Имя] — таблица симпатии 0–100 и статусов 0–7',
   '📊 /stats [Имя] — таблица характеристик персонажей (настроение, похоть, раскрепощённость, карма, похуй, желание, очки)',
@@ -172,6 +173,9 @@ const COMMAND_SECTION = {
   '/encounter': 'char', '/enc': 'char', '/встреча': 'char', '/генвстреча': 'char', '/encounters': 'char', '/встречи': 'char',
   '/points': 'char', '/баллы': 'char', '/очки': 'char', '/relations': 'char', '/симпатия': 'char', '/matrix': 'char', '/матрица': 'char',
   '/stats': 'char', '/таблица': 'char', '/статы': 'char', '/хар': 'char',
+  '/sms': 'char', '/смс': 'char', '/сообщение': 'char',
+  '/move': 'char', '/переместить': 'char', '/локация': 'char', '/gochar': 'char',
+  '/locs': 'char', '/локации': 'char', '/кто где': 'char', '/ктогде': 'char', '/wherechar': 'char',
   '/scenario': 'scenario', '/сценарий': 'scenario', '/scene': 'scenario',
   '/scenadd': 'scenario', '/scenstart': 'scenario', '/scenrun': 'scenario',
   '/scenreply': 'scenario', '/scenmulti': 'scenario', '/scenreset': 'scenario',
@@ -250,6 +254,9 @@ const GENERAL_ROSTER_CMDS = new Set([
   '/encounter', '/enc', '/встреча', '/генвстреча', '/encounters', '/встречи',
   '/points', '/баллы', '/очки', '/relations', '/симпатия', '/matrix', '/матрица',
   '/stats', '/таблица', '/статы', '/хар',
+  '/sms', '/смс', '/сообщение',
+  '/move', '/переместить', '/локация', '/gochar',
+  '/locs', '/локации', '/кто где', '/ктогде', '/wherechar',
 ]);
 function generalActiveNames(st) {
   const names = Array.isArray(st?.generalParticipants) && st.generalParticipants.length ? st.generalParticipants : ['Кира', 'София'];
@@ -599,8 +606,14 @@ function respondLocally(commandText, st) {
           : ['/stats', '/таблица', '/статы', '/хар'].includes(cmd)
             ? { text: '📊 Таблица персонажей: ❤ настроение (5/20), 🔥 похоть, 🗣 раскрепощённость, ⚖ карма, 🥱 похуй, 💓 желание, 🏆 очки. Открытая вкладка моста покажет таблицу всех персонажей (/stats).', section: 'char' }
           : ['/relations', '/симпатия', '/matrix', '/матрица'].includes(cmd)
-            ? { text: '💞 Статусы пар: 0 незнакомы, 1 знакомы, 2 друзья, 3 искра, 4 секс без чувств, 5 фетиш бро, 6 отношения, 7 родственник. Симпатия 0–100 «каждый с каждым»; родственникам и с партнёром близость только при симпатии ≥85. Полная таблица — в открытой вкладке моста.', section: 'char' }
-          : { text: `👥 <b>Общий чат</b>\n${generalRosterLine(st)}\nНапишите свободно — ответит активный по очереди, или @Имя, чтобы обратиться лично. /genadd Имя — добавить, /genremove Имя — убрать, /genactive / /genpassive / /genblind / /gensee / /genstatus — статусы (🙈 видит только сценарий). /genscenario — сценарий, /genstep — следующее событие, /genauto on|off — авто-симуляция, /encounter — встречи (/encounters — список), /background — фоновые, /create Имя — создать персонажа.`, section: 'char', isHtml: true };
+            ? { text: '💞 Отношения хранятся по каждому персу: JSON знакомых {статус, симпатия, краш}; при знакомстве запись добавляется автоматически. Статусы: 0 незнакомы, 1 знакомы, 2 друзья, 3 искра, 4 секс без чувств, 5 фетиш бро, 6 отношения, 7 родственник. Полная таблица — в открытой вкладке моста.', section: 'char' }
+          : ['/locs', '/локации', '/ктогде', '/wherechar'].includes(cmd)
+            ? { text: `📍 Локация игрока: ${escHtml(st.place)}. Кто где и перемещения (/move Имя → Локация) — в открытой вкладке моста.`, section: 'char' }
+          : ['/move', '/переместить', '/локация', '/gochar'].includes(cmd)
+            ? { text: '📍 Перемещение персонажей и игрока (/move Имя → Локация) работает в открытой вкладке моста.', section: 'char' }
+          : ['/sms', '/смс', '/сообщение'].includes(cmd)
+            ? { text: '📱 Личные СМС тому, кто не рядом (/sms Имя <текст>), работают в открытой вкладке моста.', section: 'char' }
+          : { text: `👥 <b>Общий чат</b>\n${generalRosterLine(st)}\nНапишите свободно — ответит активный по очереди, или @Имя, чтобы обратиться лично. /genadd Имя — добавить, /genremove Имя — убрать, /genactive / /genpassive / /genblind / /gensee / /genstatus — статусы (🙈 видит только сценарий). /genscenario — сценарий, /genstep — следующее событие, /genauto on|off — авто-симуляция, /move Имя → Локация, /locs — кто где, /sms Имя <текст> — личное сообщение не рядом, /encounter — встречи (/encounters — список), /background — фоновые, /create Имя — создать персонажа.`, section: 'char', isHtml: true };
     }
     const who = pick(generalActiveNames(st));
     const line = who === 'Кира'
@@ -1579,6 +1592,9 @@ export default {
         { command: 'genstatus', description: 'Цикл статусов: активный/пассивный/слепой' },
         { command: 'genstep', description: 'Следующее событие по сценарию' },
         { command: 'genauto', description: 'Авто-симуляция событий on/off' },
+        { command: 'move', description: 'Переместить персонажа: /move Имя → Локация' },
+        { command: 'locs', description: 'Кто в какой локации' },
+        { command: 'sms', description: 'Личное сообщение тому, кто не рядом' },
         { command: 'background', description: 'Фоновые персонажи общего чата' },
         { command: 'create', description: 'Создать персонажа из фонового состава' },
         { command: 'genscenario', description: 'Сценарий/задача для общего чата' },

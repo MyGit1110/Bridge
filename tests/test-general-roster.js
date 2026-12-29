@@ -55,7 +55,7 @@ await sync(jobs[0].id, '👀 Пассивные: София', ['Кира', 'Со
 s = await state();
 assert(s.generalActive.join(',') === 'Кира,Амина Котова', 'пассивная София');
 const kb = JSON.stringify(s.buttonsRegistry);
-assert(kb.includes('/genpassive Кира') && kb.includes('/genactive София'), 'кнопки активный/пассивный');
+assert(kb.includes('/genstatus Кира') && kb.includes('/genstatus София') && kb.includes('/genstep'), 'кнопки статусов и событий');
 assert(kb.includes('/general'), 'кнопка участников');
 
 // /who показывает статусы
