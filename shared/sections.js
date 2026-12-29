@@ -155,6 +155,7 @@ export const HELP_TEXT = [
   '🎭 /background [Имя] — фоновый состав; /create Имя [| био] — сгенерировать персонажа из био с таблицей параметров, типажем и фетишами и добавить в общий чат',
   '📜 /genscenario [текст|auto|clear] — сценарий/задача для общего чата перед началом',
   '⚡ /genstep [направление] — генератор событий: продвинуть сценарий на шаг; /genauto on|off [мин] — авто-симуляция',
+  '🫂 /side Имя1, Имя2 [| тема] — отдельный мини-диалог для части участников; /sidesay Имя, /sidejoin, /sideleave, /sideend — управление им',
   '💬 /gensay Имя [текст] — дать конкретному персонажу (в т.ч. созданному через /create) ответить сейчас; кнопка «💬 Имя»',
   '🧰 Персонажи: /lib [поиск] и /libadd Имя — библиотека «Города»; /addchar <share-ссылка> — добавить по ссылке; /edit Имя | Поле: значение — ручная правка карточки; /charmem Имя [| текст|clear] — посмотреть/изменить память; /summarize Имя — суммария по системе Киры; /alias Имя → Псевдоним (/aliases) — псевдоним при одинаковых именах',
   '📍 Локации и связь: /move Имя → Локация — переместить, /locs — кто где, /sms Имя <текст> — личное сообщение тому, кто не рядом (другие не видят)',
@@ -180,6 +181,9 @@ const COMMAND_SECTION = {
   '/background': 'char', '/bg': 'char', '/фон': 'char', '/cast': 'char',
   '/genscenario': 'char', '/genscen': 'char', '/общийсценарий': 'char', '/задача': 'char',
   '/genstep': 'char', '/gensim': 'char', '/genevent': 'char', '/gennext': 'char', '/событие': 'char', '/продвинуть': 'char', '/симуляция': 'char', '/genblindreply': 'char',
+  '/side': 'char', '/mini': 'char', '/sidechat': 'char', '/мини': 'char', '/минидиалог': 'char', '/отдельныйдиалог': 'char',
+  '/sidejoin': 'char', '/sideleave': 'char', '/sidesay': 'char', '/sidestatus': 'char',
+  '/sideend': 'char', '/endside': 'char', '/exitmini': 'char', '/выйтиизмини': 'char',
   '/gensay': 'char', '/genreply': 'char', '/ответитьза': 'char', '/заперса': 'char', '/отимени': 'char',
   '/edit': 'char', '/charcard': 'char', '/редактировать': 'char', '/карточка': 'char',
   '/charmem': 'char', '/memchar': 'char', '/памятьперса': 'char', '/память': 'char',
@@ -329,6 +333,7 @@ export function deriveButtons({ section = 'main', text = '', state = {}, extraBu
       if (speakerButtons.length >= 3) break;
     }
     const buttons = [
+      ...(state.sideChat ? [{ label: '↩️ Выйти из мини', cmd: '/sideend' }] : [{ label: '🫂 Мини-диалог', cmd: '/side Кира, София' }]),
       { label: '👥 Участники', cmd: '/general' },
       ...speakerButtons,
       ...participants.slice(0, 2).map(n => ({
@@ -346,7 +351,7 @@ export function deriveButtons({ section = 'main', text = '', state = {}, extraBu
       { label: '🏙️ К Городу', cmd: '/city' },
       { label: '🔄 Меню', cmd: '/menu' },
     ];
-    return dedupeButtons(buttons).slice(0, 16);
+    return dedupeButtons(buttons).slice(0, 17);
   }
   if (mode === 'character') {
     const buttons = [

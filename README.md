@@ -188,3 +188,24 @@ partner и до двух рядом стоящих участников.
 ## Запуск
 Инструкции по деплою и настройке бота: `src/worker/README.md`.
 Архитектура и контракты: `src/SPEC.md`.
+
+## Единый промт, контекст фото, сценарий как в оригинале, мини-диалоги
+- Общий чат (`buildGeneralResponse`) собран на том же каркасе `buildAiCharInstruction`,
+  что и личный: `NOTE` текущего спикера → `---` → `The messages so far:` + `visibleInitialMessages`,
+  `Контекст времени и места`, `charSynopsis`, `<ignore_this_if_irrelevant>`,
+  `IMAGE_MENTION_NOTE`, `Note: All story characters...`, `REMINDER`,
+  `>>> TASK: Your task is to write the next 3 messages in this chat.` + token-бюджет
+  с суммаризацией. В промт персонажей идут только короткий `<SCENARIO / кратко для перса>`
+  и реплики; `<EVENT LOG>` и полный `<SCENARIO>` получает только генератор сюжета
+  (`generateGeneralEvent`, `/story`, `/genstep`), оформленный по `storyDirectorInstruction`
+  из базового генератора: 1–3 абзаца одного хода в настоящем времени, `ПАССИВНЫЙ ФОН РЯДОМ`
+  из 2–4 имён локации без безымянных «прохожих», первое предложение от имени персонажа,
+  открытый крючок для игрока. `Событие:` больше не пишется в общую историю `generalMessages`
+  (только в `generalEventLog` и городскую хронику).
+- `sceneContextForPhoto` добавляет `КОНТЕКСТ СЦЕНЫ` (место, время, кто рядом, краткий сценарий,
+  последние реплики) в `imageTagTask` и в fallback `generatePhoto` во всех режимах.
+- `st.sideChat`: отдельный мини-диалог подмножества участников в одной локации —
+  `/side Имя1, Имя2 [| тема]`, `/sidesay`, `/sidejoin`, `/sideleave`, `/sidestatus`, `/sideend`
+  (короткий «Итог мини-диалога:» возвращается в общий чат), кнопка «🫂 Мини-диалог».
+- Локальная панель «📚 Библиотека персонажей «Города»»: поиск по `src/world/people-lib.txt`
+  (184 записи) и «➕ В чат» → `/libadd Имя`; доступно через `window.__bridgeUI`.

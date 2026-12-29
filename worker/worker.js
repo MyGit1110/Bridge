@@ -148,6 +148,7 @@ const HELP_TEXT = [
   '🎭 /background [Имя] — фоновый состав (участвует в сцене, не говорит); /create Имя [| био] — сгенерировать персонажа из био с таблицей параметров, типажем и фетишами и добавить в общий чат',
   '📜 /genscenario [текст|auto|clear] — сценарий/задача общего чата перед началом',
   '⚡ /genstep [направление] — генератор событий: продвинуть сценарий на шаг; /genauto on|off [мин] — авто-симуляция',
+  '🫂 /side Имя1, Имя2 [| тема] — отдельный мини-диалог для части участников; /sidesay Имя, /sidejoin, /sideleave, /sideend — управление им',
   '💬 /gensay Имя [текст] — дать конкретному персонажу (в т.ч. созданному через /create) ответить сейчас; кнопка «💬 Имя»',
   '🧰 Персонажи: /lib [поиск] и /libadd Имя — библиотека «Города»; /addchar <share-ссылка> — добавить по ссылке; /edit Имя | Поле: значение — ручная правка карточки; /charmem Имя [| текст|clear] — посмотреть/изменить память; /summarize Имя — суммария по системе Киры; /alias Имя → Псевдоним (/aliases) — псевдоним при одинаковых именах',
   '📍 Локации и связь: /move Имя → Локация — переместить, /locs — кто где, /sms Имя <текст> — личное сообщение тому, кто не рядом (другие не видят)',
@@ -171,6 +172,9 @@ const COMMAND_SECTION = {
   '/background': 'char', '/bg': 'char', '/фон': 'char', '/cast': 'char',
   '/genscenario': 'char', '/genscen': 'char', '/общийсценарий': 'char', '/задача': 'char',
   '/genstep': 'char', '/gensim': 'char', '/genevent': 'char', '/gennext': 'char', '/событие': 'char', '/продвинуть': 'char', '/симуляция': 'char', '/genblindreply': 'char',
+  '/side': 'char', '/mini': 'char', '/sidechat': 'char', '/мини': 'char', '/минидиалог': 'char', '/отдельныйдиалог': 'char',
+  '/sidejoin': 'char', '/sideleave': 'char', '/sidesay': 'char', '/sidestatus': 'char',
+  '/sideend': 'char', '/endside': 'char', '/exitmini': 'char', '/выйтиизмини': 'char',
   '/gensay': 'char', '/genreply': 'char', '/ответитьза': 'char', '/заперса': 'char', '/отимени': 'char',
   '/edit': 'char', '/charcard': 'char', '/редактировать': 'char', '/карточка': 'char',
   '/charmem': 'char', '/memchar': 'char', '/памятьперса': 'char', '/память': 'char',
@@ -260,6 +264,9 @@ const GENERAL_ROSTER_CMDS = new Set([
   '/genblind', '/gensight', '/невидит', '/скрытьигрока',
   '/gensee', '/видит', '/показатигрока', '/genstatus', '/статус',
   '/genstep', '/gensim', '/genevent', '/gennext', '/событие', '/продвинуть', '/симуляция', '/genblindreply',
+  '/story', '/сюжет', '/продолжить',
+  '/side', '/mini', '/sidechat', '/мини', '/минидиалог', '/отдельныйдиалог',
+  '/sidejoin', '/sideleave', '/sidesay', '/sidestatus', '/sideend', '/endside', '/exitmini', '/выйтиизмини',
   '/gensay', '/genreply', '/ответитьза', '/заперса', '/отимени',
   '/genauto', '/автособытия',
   '/create', '/gencreate', '/создать', '/персонаж',
@@ -476,6 +483,7 @@ function deriveButtons({ section = 'main', text = '', state = {}, extraButtons =
       if (speakerButtons.length >= 3) break;
     }
     const buttons = [
+      ...(state.sideChat ? [{ label: '↩️ Выйти из мини', cmd: '/sideend' }] : [{ label: '🫂 Мини-диалог', cmd: '/side Кира, София' }]),
       { label: '👥 Участники', cmd: '/general' },
       ...speakerButtons,
       ...participants.slice(0, 2).map(n => ({
@@ -493,7 +501,7 @@ function deriveButtons({ section = 'main', text = '', state = {}, extraButtons =
       { label: '🏙️ К Городу', cmd: '/city' },
       { label: '🔄 Меню', cmd: '/menu' },
     ];
-    return dedupeButtons(buttons).slice(0, 16);
+    return dedupeButtons(buttons).slice(0, 17);
   }
   if (mode === 'character') {
     const buttons = [
@@ -638,7 +646,7 @@ function respondLocally(commandText, st) {
             ? { text: '📍 Перемещение персонажей и игрока (/move Имя → Локация) работает в открытой вкладке моста.', section: 'char' }
           : ['/sms', '/смс', '/сообщение'].includes(cmd)
             ? { text: '📱 Личные СМС тому, кто не рядом (/sms Имя <текст>), работают в открытой вкладке моста.', section: 'char' }
-          : { text: `👥 <b>Общий чат</b>\n${generalRosterLine(st)}\nНапишите свободно — ответит активный по очереди, или @Имя, чтобы обратиться лично. /genadd Имя — добавить, /genremove Имя — убрать, /genactive / /genpassive / /genblind / /gensee / /genstatus — статусы (🙈 видит только сценарий). /genscenario — сценарий, /genstep — следующее событие, /gensay Имя — дать ход персонажу, /genauto on|off — авто-симуляция, /move Имя → Локация, /locs — кто где, /sms Имя <текст> — личное сообщение не рядом, /encounter — встречи (/encounters — список), /background — фоновые, /create Имя — создать персонажа, /lib [поиск] и /libadd Имя — библиотека, /addchar <share-ссылка> — добавить по ссылке, /edit Имя | Поле: значение — ручная правка, /charmem Имя — память, /summarize Имя — суммария, /alias Имя → Псевдоним.`, section: 'char', isHtml: true };
+          : { text: `👥 <b>Общий чат</b>\n${generalRosterLine(st)}\nНапишите свободно — ответит активный по очереди, или @Имя, чтобы обратиться лично. /genadd Имя — добавить, /genremove Имя — убрать, /genactive / /genpassive / /genblind / /gensee / /genstatus — статусы (🙈 видит только сценарий). /genscenario — сценарий, /genstep или /story [направление] — следующее событие, /gensay Имя — дать ход персонажу, /side Имя1, Имя2 [| тема] — отдельный мини-диалог (/sidesay, /sidejoin, /sideleave, /sideend), /genauto on|off — авто-симуляция, /move Имя → Локация, /locs — кто где, /sms Имя <текст> — личное сообщение не рядом, /encounter — встречи (/encounters — список), /background — фоновые, /create Имя — создать персонажа, /lib [поиск] и /libadd Имя — библиотека, /addchar <share-ссылка> — добавить по ссылке, /edit Имя | Поле: значение — ручная правка, /charmem Имя — память, /summarize Имя — суммария, /alias Имя → Псевдоним.`, section: 'char', isHtml: true };
     }
     const who = pick(generalActiveNames(st));
     const line = who === 'Кира'
@@ -866,6 +874,7 @@ export class BridgeHub {
         if (typeof statePatch.generalAutoMinutes === 'number') st.generalAutoMinutes = statePatch.generalAutoMinutes;
         if (typeof statePatch.generalLastEventAt === 'number') st.generalLastEventAt = statePatch.generalLastEventAt;
         if (typeof statePatch.generalScenario === 'string') st.generalScenario = statePatch.generalScenario;
+        if ('sideChat' in statePatch) st.sideChat = statePatch.sideChat || null;
         if (statePatch?.scenarioChars) {
           for (const name of statePatch.scenarioChars) {
             if (name && !st.scenarioChars.includes(name)) st.scenarioChars.push(name);
@@ -886,14 +895,14 @@ export class BridgeHub {
       st.lastActivity = Date.now();
       if (job || st.mode === 'character' || st.mode === 'general') st.lastSpeaker = 'ai';
       const flat = (Array.isArray(buttons) && buttons.length)
-        ? buttons.slice(0, st.mode === 'general' ? 16 : 10).map(b => ({ label: String(b.label || '').slice(0, 58), cmd: String(b.cmd || '').slice(0, 180) }))
+        ? buttons.slice(0, st.mode === 'general' ? 17 : 10).map(b => ({ label: String(b.label || '').slice(0, 58), cmd: String(b.cmd || '').slice(0, 180) }))
         : deriveButtons({
           section: finalSection, text, mode: st.mode, character: st.character,
           state: st.mode === 'scenario'
             ? { stage: st.scenario?.stage || 'scenario', participants: st.scenario?.participants || [], candidates: scenarioCandidates(st) }
             : st.mode === 'general'
               ? { generalParticipants: st.generalParticipants, generalActive: generalActiveNames(st), generalCandidates: generalCandidates(st), generalBlind: st.generalBlind,
-                  generalCreated: st.generalCreated, generalEventChars: st.generalEventChars }
+                  generalCreated: st.generalCreated, generalEventChars: st.generalEventChars, sideChat: st.sideChat || null }
               : { locations: st.mode === 'character' ? [] : st.openPlaces, people: st.mode === 'character' ? [] : st.knownPeople, place: st.place },
         });
       let promptId = 0;
@@ -977,7 +986,8 @@ export class BridgeHub {
         kind, ts: Date.now(), placeholderId: null, userMessageId, resetScope, start, scenario,
         general: general || ((mode || st.mode) === 'general'
           ? { participants: generalActiveNames(st).concat(generalPassiveNames(st)), active: generalActiveNames(st), blind: (st.generalBlind || []).slice(),
-              created: (st.generalCreated || []).slice(), eventChars: (st.generalEventChars || []).slice() } : null),
+              created: (st.generalCreated || []).slice(), eventChars: (st.generalEventChars || []).slice(),
+              sideChat: st.sideChat || null } : null),
     };
     const placeholder = await tg(this.env.BOT_TOKEN, 'sendMessage', {
       chat_id: chatId, text: kind === 'image' ? '⏳ Фото генерируется…' : kind === 'genevent' ? '⏳ Событие по сценарию…' : (kind === 'proactive' || kind === 'greeting') ? '⏳ Пишет…' : '⏳ Город отвечает…', disable_web_page_preview: true,
@@ -1255,7 +1265,7 @@ export class BridgeHub {
     }
     if (cmd === '/who') {
       return this.deliver(chatId, st.mode === 'general'
-        ? `👥 <b>Общий чат</b>: ${(st.generalParticipants || ['Кира', 'София']).map(escHtml).join(', ')}.\n${generalRosterLine(st)}\n@Имя — обратиться лично; /genstep — следующее событие по сценарию; /genadd Имя — добавить. Личные диалоги не смешиваются. /char <имя> — личный чат, /city — к Городу.`
+        ? `👥 <b>Общий чат</b>: ${(st.generalParticipants || ['Кира', 'София']).map(escHtml).join(', ')}.\n${generalRosterLine(st)}\n@Имя — обратиться лично; /genstep или /story — следующее событие по сценарию; /side Имя1, Имя2 — мини-диалог; /genadd Имя — добавить. Личные диалоги не смешиваются. /char <имя> — личный чат, /city — к Городу.`
         : st.mode === 'character'
           ? `Сейчас на связи: <b>${escHtml(st.character)}</b>. Автозаход раз в 5 мин: ${st.auto ? 'вкл' : 'выкл'}. /general — общий чат, /city — к Городу.`
           : `Сейчас на связи: <b>Город</b>. /char Кира, /char София или /general — общий чат.`,
@@ -1621,6 +1631,10 @@ export default {
         { command: 'gensee', description: 'Вернуть видимость игрока' },
         { command: 'genstatus', description: 'Цикл статусов: активный/пассивный/слепой' },
         { command: 'genstep', description: 'Следующее событие по сценарию' },
+        { command: 'story', description: 'Продвинуть сюжет / следующее событие' },
+        { command: 'side', description: 'Отдельный мини-диалог: /side Имя1, Имя2' },
+        { command: 'sideend', description: 'Выйти из мини-диалога' },
+        { command: 'sidesay', description: 'Реплика участника мини-диалога' },
         { command: 'genauto', description: 'Авто-симуляция событий on/off' },
         { command: 'move', description: 'Переместить персонажа: /move Имя → Локация' },
         { command: 'locs', description: 'Кто в какой локации' },
