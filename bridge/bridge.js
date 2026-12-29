@@ -7,6 +7,7 @@ import {
   BASE_GENERATOR_URL, SECTIONS,
   deriveButtons, detectSection, normalizeCommand, commandArg,
 } from '../shared/sections.js';
+import { createPointsEngine } from './points.js';
 
 const LS_KEY = 'gorod-telegram-bridge-v1';
 const $ = id => document.getElementById(id);
@@ -23,6 +24,21 @@ try {
 
 let world = { locations: [], people: [], events: [] };
 let backgroundCast = { global_reminder: '', characters: [] };
+let encounterCast = { rule: '', characters: [] };
+let pointsSystem = {};
+let behaviorPrompt = '';
+let behaviorGuide = '';
+function encounterNames() {
+  return (encounterCast.characters || []).map(c => String(c.name || '').toLowerCase());
+}
+const pointsEngine = createPointsEngine(() => ({ backgroundCast, encounterCast, pointsSystem, behaviorPrompt, behaviorGuide, world }));
+const {
+  statsEnsure, resetPoints, getPoints, addPoints, getPair, setPair, resolveName, canonicalNames, pointsRoster,
+  initializeCast, initCharStats, statSheetText, statsSummaryText,
+  behaviorHeadBlock, behaviorTailBlock,
+  pointsBlock, charStatPrompt, pointsCompactLine, pointsSummaryText, relationsText, rulesText,
+  recalcAfterMessage,
+} = pointsEngine;
 let lore = { locations: '', people: '', events: '' };
 const characterCards = {};
 let pollAbort = null;
@@ -85,6 +101,7 @@ function getWorld(chatId) {
   if (!Array.isArray(st.scenario.participants)) st.scenario.participants = [];
   if (!Array.isArray(st.scenario.messages)) st.scenario.messages = [];
   if (typeof st.scenario.activeIdx !== 'number') st.scenario.activeIdx = 0;
+  initializeCast(st);
   return st;
 }
 
@@ -103,6 +120,9 @@ const GENERAL_CMDS = new Set([
   '/genscenario', '/genscen', '/общийсценарий', '/задача',
   '/genstep', '/gensim', '/genevent', '/gennext', '/событие', '/продвинуть', '/симуляция',
   '/genauto', '/автособытия',
+  '/encounter', '/enc', '/встреча', '/генвстреча', '/encounters', '/встречи',
+  '/points', '/баллы', '/очки', '/relations', '/симпатия', '/matrix', '/матрица',
+  '/stats', '/таблица', '/статы', '/хар',
 ]);
 function generalNormalize(st) {
   if (!Array.isArray(st.generalParticipants) || !st.generalParticipants.length) st.generalParticipants = ['Кира', 'София'];
@@ -215,6 +235,7 @@ function createFromBackground(st, name) {
     if (st.generalParticipants.length > 8) st.generalParticipants = st.generalParticipants.slice(-8);
   }
   if (!st.generalActive.some(p => p.toLowerCase() === realName.toLowerCase())) st.generalActive.push(realName);
+  initializeCast(st, [realName]);
   return { name: realName, entry };
 }
 function backgroundListText() {
@@ -257,14 +278,75 @@ function generalRosterText(st) {
     'Сценарий: /genscenario <текст|auto|clear>. В тексте можно указать строки «Всем: ...» (видно всем, включая 🙈) и «Активным: ...» (только активным с игроком). Движение по сценарию: /genstep (или /gensim) — следующее событие; /genauto on|off [мин] — авто-симуляция.',
     'Команды: /genadd Имя — добавить, /genremove Имя — убрать, /genactive Имя / /genpassive Имя — сменить роль, /new — очистить историю, /char Имя — личный чат.',
     'Статусы: /genblind Имя — не видит реплик игрока, /gensee Имя — вернуть видимость, /genstatus Имя — цикл 🗣→👀→🙈.',
+    'Встречи: постоянные персонажи и сюжеты из /encounters живут в сюжете сами и могут встретить любых участников (не обязательно игрока). /encounter [Имя] [кому] — вызвать встречу, /encounters — список.',
   ].join('\n');
 }
 function generalApplyCommand(st, cmd, arg) {
   generalNormalize(st);
   const names = String(arg || '').trim().split(/[,;\n]|\s+и\s+/i)
     .map(s => s.replace(/^@/, '').trim()).filter(Boolean);
+  if (['/points', '/баллы', '/очки'].includes(cmd)) {
+    st.mode = 'general';
+    const text = String(arg || '').trim();
+    if (/^(clear|reset|сброс|обнулить)$/i.test(text)) {
+      resetPoints(st);
+      st.lastResponse = '🏆 Очки и таблица симпатии обнулены.';
+      return st.lastResponse;
+    }
+    const pm = text.match(/^(.+?)\s*([+-]\d{1,3})$/);
+    if (pm) {
+      const name = resolveName(st, pm[1]);
+      const ch = addPoints(st, name, Number(pm[2]), 'вручную');
+      st.lastResponse = ch ? `🏆 ${ch.name}: ${ch.before} → ${ch.after} (${ch.delta > 0 ? '+' : ''}${ch.delta}).\n\n` + pointsSummaryText(st)
+        : 'Не удалось изменить очки.';
+      return st.lastResponse;
+    }
+    st.lastResponse = pointsSummaryText(st);
+    return st.lastResponse;
+  }
+  if (['/relations', '/симпатия', '/matrix', '/матрица'].includes(cmd)) {
+    st.mode = 'general';
+    st.lastResponse = relationsText(st, String(arg || '').trim());
+    return st.lastResponse;
+  }
+  if (['/stats', '/таблица', '/статы', '/хар'].includes(cmd)) {
+    st.mode = 'general';
+    st.lastResponse = statsSummaryText(st, String(arg || '').trim());
+    return st.lastResponse;
+  }
   if (['/background', '/bg', '/фон', '/cast'].includes(cmd)) {
     return arg.trim() ? backgroundCardText(arg.trim()) : backgroundListText();
+  }
+  if (['/encounters', '/встречи'].includes(cmd)) {
+    return (encounterCast.characters || []).map(c => `✦ ${c.name} — ${c.role}. ${c.hook}`).join('\n\n')
+      + '\n\nОни встречаются участникам любого сюжета сами, без вызова игрока: /encounter [Имя] [кому].';
+  }
+  if (['/encounter', '/enc', '/встреча', '/генвстреча'].includes(cmd)) {
+    st.mode = 'general';
+    let rest = String(arg || '').trim().replace(/^@/, '');
+    let forced = '';
+    const names = (encounterCast.characters || []).map(c => c.name).sort((a, b) => b.length - a.length);
+    for (const n of names) {
+      const esc = n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
+      const m = rest.match(new RegExp('(^|[\\s,;])' + esc + '(?=$|[\\s,;]|\\s+и\\s)', 'i'));
+      if (m) {
+        forced = n;
+        rest = (rest.slice(0, m.index) + rest.slice(m.index + m[0].length)).trim();
+        break;
+      }
+    }
+    const targets = rest.split(/[\s,;]+|\s+и\s+/i).filter(Boolean)
+      .map(t => st.generalParticipants.find(p => p.toLowerCase() === t.replace(/^@/, '').toLowerCase()) || t.replace(/^@/, ''));
+    const ev = triggerEncounter(st, {
+      forceName: forced,
+      forceTarget: targets.join(' и '),
+      announce: true,
+    });
+    initializeCast(st, (st.generalParticipants || []).slice(-2));
+    st.lastResponse = (ev ? `✦ Встреча добавлена в сюжет.\n${ev}` : 'Не удалось подобрать персонажа для встречи.')
+      + '\n\n' + generalRosterText(st);
+    delete st.pendingEncounterNote;
+    return st.lastResponse;
   }
   if (['/genscenario', '/genscen', '/общийсценарий', '/задача'].includes(cmd)) {
     st.mode = 'general';
@@ -374,6 +456,7 @@ function generalApplyCommand(st, cmd, arg) {
       }
       st.generalParticipants = list;
       st.generalActive = list.slice(0, Math.min(2, list.length));
+      initializeCast(st, list);
       st.generalSpeakerIdx = 0;
       notice = `Состав обновлён: ${list.join(', ')}.`;
     }
@@ -390,6 +473,7 @@ function generalApplyCommand(st, cmd, arg) {
         added.push(real);
       }
     }
+    initializeCast(st, added);
     notice = added.length ? `➕ Добавлено (активные): ${added.join(', ')}.` : 'Этот участник уже в чате.';
   } else if (['/genremove', '/gendel', '/убрать'].includes(cmd)) {
     if (!names.length) return 'Укажите имя: /genremove Имя.';
@@ -441,6 +525,29 @@ function visibleGeneralHistory(history, speakerName, participants, hidePlayer = 
     const target = (at?.[1] || direct?.[1] || '').toLowerCase();
     if (!target || !known.has(target)) return true;
     return target === speakerName.toLowerCase();
+  });
+}
+// Из общей ленты оставляем только реплики, которые касаются говорящего:
+// его собственные, обращённые к нему / упоминающие его и общие реплики игрока.
+// Служебные строки («Событие:», «Сценарий:») живут в блоках текущего контекста.
+function relevantToSpeakerHistory(history, speakerName, participants, hidePlayer = false) {
+  const visible = visibleGeneralHistory(history, speakerName, participants, hidePlayer);
+  const name = String(speakerName || '').toLowerCase();
+  const nameRe = name ? new RegExp(escapeRe(name), 'i') : null;
+  return visible.filter(line => {
+    const s = String(line).trim();
+    if (/^(?:\[\[?(?:Событие|Сценарий|Система|Lore|Summary)\]\]?|Событие|Сценарий|Система|Lore|Summary)\s*:/i.test(s)) return false;
+    const m = s.match(/^(?:\[\[(.+?)\]\]|(.+?)):\s*([\s\S]*)$/);
+    if (!m) return true;
+    const who = (m[1] || m[2] || '').trim();
+    const body = m[3] || '';
+    if (/^(?:Игрок|Player)$/i.test(who)) {
+      if (!nameRe) return true;
+      const target = body.match(/@([A-Za-zА-Яа-яЁё][\wА-Яа-яЁё-]*)/)?.[1]?.toLowerCase();
+      return !target || nameRe.test(body);
+    }
+    if (who.toLowerCase() === name) return true;
+    return !nameRe || nameRe.test(body);
   });
 }
 
@@ -513,8 +620,22 @@ function resetDialogueMemory(st, { scope = 'all', who = '', chatId } = {}) {
 const CARD_TTL_MS = 10 * 60 * 1000;
 const CARD_FETCH_TIMEOUT_MS = 9000;
 
+const CARD_FILE_BY_NAME = {
+  'кира': 'kira', 'софия': 'sofia', 'sophia': 'sophia-en',
+  'тарквин': 'tarkvin', 'морвенна': 'morvenna', 'элария': 'elaria',
+  'dungeon master': 'dungeon-master', 'the sex game sweat': 'sex-game-sweat',
+  'neptune': 'neptune', 'succubus curse rpg': 'succubus-curse',
+  'the ferma': 'ferma', 'morana': 'morana',
+  '18 image generator': 'image-generator', '18 image generator 💋 🔥': 'image-generator',
+  'image generator': 'image-generator', 'генератор': 'image-generator',
+  'img': 'image-generator', 'image': 'image-generator',
+};
 function cardFileForName(name) {
-  return /кира/i.test(name) ? 'kira' : /софи/i.test(name) ? 'sofia' : 'image-generator';
+  const k = String(name || '').trim().toLowerCase();
+  if (CARD_FILE_BY_NAME[k]) return CARD_FILE_BY_NAME[k];
+  return /кира/i.test(k) ? 'kira' : /софи/i.test(k) ? 'sofia'
+    : /тарквин/i.test(k) ? 'tarkvin' : /морвенна/i.test(k) ? 'morvenna'
+    : /элария/i.test(k) ? 'elaria' : 'image-generator';
 }
 function findBackground(name) {
   const q = String(name || '').trim().toLowerCase();
@@ -547,7 +668,7 @@ function backgroundBlock(st, limit = 7) {
   const list = backgroundCast.characters || [];
   if (!list.length) return '';
   const place = String(st?.place || '').toLowerCase();
-  const recent = (st?.messages || []).slice(-8).join(' ').toLowerCase();
+  const recent = (st?.messages || []).slice(-3).join(' ').toLowerCase();
   const scored = list.map(c => {
     let score = 0;
     for (const [loc, w] of Object.entries(c.locations || {})) {
@@ -567,6 +688,80 @@ function backgroundBlock(st, limit = 7) {
     '</BACKGROUND CAST>',
   ].filter(Boolean).join('\n');
 }
+// --- Постоянные встречающиеся персонажи и сюжеты любого сюжета ---
+function findEncounter(name) {
+  const q = String(name || '').trim().toLowerCase();
+  if (!q) return null;
+  return (encounterCast.characters || []).find(c => c.name.toLowerCase() === q) || null;
+}
+function encounterBlock(st, { compact = false } = {}) {
+  const list = encounterCast.characters || [];
+  if (!list.length) return '';
+  const roster = (st?.generalParticipants || st?.scenario?.participants || []).slice(0, 5).join(', ') || 'участники сцены';
+  const lines = list.map(c => compact
+    ? `- ${c.name}${c.kind === 'scenario' ? ' [сюжет/сценарий]' : ''} (${c.role}): ${String(c.hook || '').length > 190 ? String(c.hook).slice(0, 187).trim() + '…' : c.hook}`
+    : `- ${c.name}${c.kind === 'scenario' ? ' [сюжет/сценарий]' : ''} (${c.role}): ${c.look}. Места: ${(c.places || []).join('; ')}. ${c.hook}. Речь: ${c.voice}`);
+  return [
+    '<ENCOUNTERS / постоянные персонажи сюжета>',
+    encounterCast.rule,
+    ...lines,
+    `Участники сейчас: ${roster}. Встреча может случиться с одним или несколькими из них — не обязательно с игроком.`,
+    '</ENCOUNTERS>',
+  ].filter(Boolean).join('\n');
+}
+function pickEncounterTargets(st, count = 1) {
+  const pool = (st?.generalParticipants?.length ? st.generalParticipants : (st?.scenario?.participants || []))
+    .filter(n => n && !encounterNames().includes(String(n).toLowerCase()));
+  const nonPlayer = pool.filter(n => !/^(Игрок|Player|Егор)$/i.test(String(n)));
+  const candidates = (nonPlayer.length ? nonPlayer : pool).slice();
+  const out = [];
+  while (out.length < count && candidates.length) out.push(candidates.splice(Math.floor(Math.random() * candidates.length), 1)[0]);
+  return out.length ? out : ['кто-то из участников сцены'];
+}
+function registerEncounterEvent(st, text) {
+  const clean = cleanMemoryText(String(text || '').replace(/^(Событие|✦ Встреча)\s*:\s*/i, ''));
+  if (!clean || !st) return '';
+  if (!Array.isArray(st.generalEventLog)) st.generalEventLog = [];
+  st.generalEventLog.push(clean);
+  st.generalEventLog = st.generalEventLog.slice(-12);
+  st.lastEvent = clean;
+  if (!Array.isArray(st.generalMessages)) st.generalMessages = [];
+  st.generalMessages.push('Событие: ' + clean);
+  trimHistory(st.generalMessages, 16000);
+  if (!Array.isArray(st.messages)) st.messages = [];
+  st.messages.push('✦ ' + clean);
+  if (st.messages.length > 60) st.messages = st.messages.slice(-60);
+  st.lastEncounterAt = Date.now();
+  st.lastEncounterIdx = st.generalMessages.length;
+  st.pendingEncounterNote = '✦ ' + clean;
+  return clean;
+}
+function triggerEncounter(st, { forceName = '', forceTarget = '', announce = false } = {}) {
+  const cast = (encounterCast.characters || []).filter(c => !forceName || c.name.toLowerCase() === String(forceName).toLowerCase());
+  if (!cast.length || !st) return '';
+  const c = cast[Math.floor(Math.random() * cast.length)];
+  const targets = String(forceTarget || '').trim() || pickEncounterTargets(st, Math.random() < 0.35 ? 2 : 1).join(' и ');
+  const place = st.place || (c.places || [])[Math.floor(Math.random() * (c.places || []).length)] || 'город';
+  const ev = c.kind === 'scenario'
+    ? `Встреча · ${place}: в текущий сюжет вторгается «${c.name}» (${c.role}) — ${c.hook}. Затрагивает: ${targets}. ${c.name} приходит сам по ходу событий, не по вызову игрока; не пиши реплик ни за игрока, ни за ${targets}, веди это как поворот сцены.`
+    : `Встреча · ${place}: нежданно пересекаются пути — ${c.name} (${c.role}) и ${targets}. Внешность: ${c.look}. Поведение: ${c.hook}. ${c.name} появляется по ходу сюжета, не по вызову игрока, и может вступить в разговор с кем-то из присутствующих или просто наблюдать.`;
+  const clean = registerEncounterEvent(st, ev);
+  if (announce && Array.isArray(st.generalParticipants) && !st.generalParticipants.some(p => p.toLowerCase() === c.name.toLowerCase()) && st.generalParticipants.length < 8) {
+    st.generalParticipants.push(c.name);
+    generalNormalize(st);
+  }
+  return clean;
+}
+function maybeEncounter(st, { chance = 0.22, cooldownMs = 90000, announce = false, mode = 'general' } = {}) {
+  if (!st || !encounterCast.characters?.length) return '';
+  const now = Date.now();
+  if (now - (st.lastEncounterAt || 0) < cooldownMs) return '';
+  const msgs = mode === 'scenario' ? (st.scenario?.messages || []) : (st.generalMessages || []);
+  if (msgs.length && msgs.length - (st.lastEncounterIdx ?? -999) < 4 && now - (st.lastEncounterAt || 0) < 10 * 60 * 1000) return '';
+  if (Math.random() >= chance) return '';
+  return triggerEncounter(st, { announce });
+}
+
 function shareFileUrl(url) {
   const m = String(url || '').match(/[?&](?:data|char)=([^&#]+)/);
   if (!m) return null;
@@ -577,13 +772,13 @@ function shareFileUrl(url) {
 }
 function trimRoleInstruction(text) {
   const t = String(text || '');
-  if (t.length <= 9000) return t;
+  if (t.length <= 12000) return t;
   // В карточках ai-character-chat после основного персона часто идут блоки
   // «Примеры:» / патч-ноуты — они раздувают промт и приведены к middle-out обрезке.
   const marker = t.search(/\n{2,}Примеры\s*:/);
   if (marker > 3000) return t.slice(0, marker).trim();
-  const cut = t.slice(0, 6500).lastIndexOf('\n\n');
-  return (cut > 3000 ? t.slice(0, cut) : t.slice(0, 6500)).trim();
+  const cut = t.slice(0, 10000).lastIndexOf('\n\n');
+  return (cut > 3000 ? t.slice(0, cut) : t.slice(0, 10000)).trim();
 }
 function normalizeCard(raw, fallbackName = '') {
   const c = raw?.addCharacter || raw?.character || raw || {};
@@ -655,7 +850,8 @@ async function getCharacter(name, { force = false } = {}) {
     characterCards[key] = card;
     return card;
   }
-  const known = /^(кира|софия|18 image generator|18 image generator 💋 🔥|image generator|генератор|img|image)$/i.test(key);
+  const known = /^(кира|софия|18 image generator|18 image generator 💋 🔥|image generator|генератор|img|image)$/i.test(key)
+    || encounterNames().includes(key.trim().toLowerCase());
   if (!characterCards[key]) {
     if (!known) {
       characterCards[key] = normalizeCard({
@@ -988,7 +1184,10 @@ async function narrate(st, userText, ctx, { short = false } = {}) {
       ? '<ПЕРСОНЫ В ХОДЕ>\n' + relevant.map(p => `- ${p.name} — ${p.role || 'житель'}; ${p.trait || ''}; встречи: ${p.meet || ''}`).join('\n') + '\n</ПЕРСОНЫ В ХОДЕ>\n'
       : '';
     const bg = backgroundBlock(st, 5);
-    const extraAll = [extra.trim(), bg].filter(Boolean).join('\n') + (bg ? '\n' : '');
+    const enc = encounterBlock(st, { compact: true });
+    const pts = pointsBlock(st, { compact: true });
+    maybeEncounter(st, { chance: 0.15 });
+    const extraAll = [extra.trim(), bg, enc, pts].filter(Boolean).join('\n') + (bg || enc || pts ? '\n' : '');
     const build = () => staticPrefix(st, history) + '\n' + stateBlock(st, userText, ctx, extraAll)
       + (short ? 'Ответ Города (одно-два коротких предложения, без вопросов):' : 'Ответ Города (2–3 предложения):');
     let instruction = build();
@@ -1106,6 +1305,7 @@ const PHOTO_MENTION_RE = /(селфи|фотк\w*|фото|снимк\w*|кар�
 const ROLEPLAY1_GUIDELINES = [
   ' * Guidelines for roleplays:',
   "   - Ensure that each message you write doesn't break character (while still allowing characters to evolve, grow, and change), and adds to the narrative in a way that is authentic, engaging, natural, and grounded in the world. [Don't write try-hard purple prose! You're NOT a student trying to impress a teacher with 'fancy' words or 'deep' meaning, you're a professional writer who doesn't confuse substance with spice.]",
+  '   - Default to a positive, warm, good-natured tone between characters that are friends. AVOID excessive and unnecessary aggression/snark/irritability.',
   ' * Guidelines for stories (and roleplays):',
   "   - It's fine for a single message to span MULTIPLE paragraphs. Most roleplay/story messages should be 2-4 paragraphs long, with dialogue and actions interspersed.",
   '   - For important story moments, focus on the present, and explore it further. Never rush through an important moment. Utilize all five senses for important character experiences.',
@@ -1185,7 +1385,7 @@ function formatMessagesText(lines, name) {
 // Порядок блоков точно повторяет getBotReply из ai-character-chat:
 // importantNotesText → roleInstruction → <MESSAGES> (Lore + initialMessages + история) →
 // </MESSAGES> → релевантный лор/память → image note (если упомянуты фото) → reminder → >>> TASK.
-function buildAiCharInstruction(card, { messages, task, withImageNote = false, extraNote = '' }) {
+function buildAiCharInstruction(card, { messages, task, withImageNote = false, extraNote = '', charStatPrompt: statBlock = '', behaviorHead = '' }) {
   const name = card.name;
   const description = cleanCardText(trimRoleInstruction(card.description || card.roleInstruction), name);
   const initLines = visibleInitialMessages(card).map(m =>
@@ -1198,11 +1398,14 @@ function buildAiCharInstruction(card, { messages, task, withImageNote = false, e
     .test(allLines.join('\n') + '\n' + description + '\n' + retrieval);
   return [
     'Below are some general notes, and then some MESSAGES between several characters. Use this context to complete the \'>>> TASK\' which is specified at the end of this instruction.',
-    '', IMPORTANT_NOTES_TEXT, '\n---\n',
+    '', IMPORTANT_NOTES_TEXT,
+    behaviorHead,
+    '\n---\n',
     `NOTE: In case it's useful here's a description of the **${name}** character: ` + description,
     '\n---\n',
     'The messages so far:', '', '<MESSAGES>', formatMessagesText(allLines, name), '</MESSAGES>',
     '', extraNote,
+    statBlock,
     retrieval ? `<ignore_this_if_irrelevant>\n${retrieval}\n</ignore_this_if_irrelevant>\n` : '',
     (withImageNote || mentionsImages) ? IMAGE_MENTION_NOTE : '',
     `Note: All story characters should speak/act for themselves only. Keep each character's actions contained within their *own* messages.`,
@@ -1659,7 +1862,10 @@ async function buildCharacterResponse(st, userText, job) {
         messages: msgs,
         task,
         withImageNote: true,
-        extraNote: start?.skipTimeNote ? '' : `Контекст времени и места: ${clock(st)} · ${st.place}`,
+        behaviorHead: behaviorHeadBlock(),
+        extraNote: [start?.skipTimeNote ? '' : `Контекст времени и места: ${clock(st)} · ${st.place}`, encounterBlock(st, { compact: true })].filter(Boolean).join('\n'),
+        // Грязный справочник поведения + таблица именно этого персонажа (для каждого активного).
+        charStatPrompt: charStatPrompt(st, card.name),
       });
     };
     instruction = build(history);
@@ -1754,17 +1960,35 @@ function cityContextForGeneral(st) {
   if (!st) return '';
   const lines = [];
   const place = findLocation(st.place);
-  lines.push(`Место в городе: ${st.place}${place?.info ? ' — ' + String(place.info).replace(/\s+/g, ' ').slice(0, 160) : ''}`);
+  lines.push(`Место в городе: ${st.place}${place?.info ? ' — ' + String(place.info).replace(/\s+/g, ' ').slice(0, 140) : ''}`);
   lines.push(`Время: ${clock(st)}`);
-  if (st.lastEvent) lines.push(`Последнее событие: ${cleanMemoryText(st.lastEvent)}`);
+  if (st.lastEvent) lines.push(`Сейчас происходит: ${cleanMemoryText(st.lastEvent)}`);
   if (st.dialog?.participants?.length) lines.push(`Идёт диалог: ${st.dialog.participants.join(', ')} @ ${st.dialog.place || st.place}`);
-  const recent = cleanHistory(st.messages || []).slice(-6);
-  if (recent.length) lines.push('Недавняя хроника города:\n' + recent.join('\n'));
+  const recent = cleanHistory(st.messages || []).slice(-2);
+  if (recent.length) lines.push('Прямо сейчас в городе:\n' + recent.join('\n'));
   return lines.join('\n');
+}
+function ensureEncounterInGeneral(st, name) {
+  const c = findEncounter(name);
+  if (!c || !st?.generalParticipants) return null;
+  if (!st.generalParticipants.some(p => p.toLowerCase() === c.name.toLowerCase())) {
+    st.generalParticipants.push(c.name);
+    if (st.generalParticipants.length > 8) st.generalParticipants = st.generalParticipants.slice(-8);
+  }
+  if (!Array.isArray(st.generalActive)) st.generalActive = [];
+  if (!st.generalActive.some(p => p.toLowerCase() === c.name.toLowerCase())) st.generalActive.push(c.name);
+  initializeCast(st, [c.name]);
+  return c.name;
 }
 async function buildGeneralResponse(st, userText, job) {
   currentLoreState = st;
   generalNormalize(st);
+  const atText = String(userText || '').match(/@([^@\n,;!?]+)/)?.[1]?.trim() || '';
+  if (atText) {
+    const namesByLen = (encounterCast.characters || []).map(c => c.name).sort((a, b) => b.length - a.length);
+    const encAt = namesByLen.find(n => new RegExp('^' + n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+') + '(?=$|[\\s,;.!?])', 'i').test(atText));
+    if (encAt) ensureEncounterInGeneral(st, encAt);
+  }
   const names = st.generalParticipants;
   let active = st.generalActive.slice();
   let passive = generalPassiveNames(st);
@@ -1804,7 +2028,7 @@ async function buildGeneralResponse(st, userText, job) {
       return { text: resp.text, card: resp.card, history, info: resp.info, photo: null, promoted, blind: true };
     }
   }
-  const history = visibleGeneralHistory(rawHistory, speaker.name, names, isBlind);
+  const history = relevantToSpeakerHistory(rawHistory, speaker.name, names, isBlind);
   const isProactive = job.kind === 'proactive';
   const cmd = normalizeCommand(userText);
   const isImage = IMAGE_COMMANDS.has(cmd) || job.kind === 'image';
@@ -1815,22 +2039,27 @@ async function buildGeneralResponse(st, userText, job) {
 
   const build = (strict = false) => {
     const speakerDesc = `NOTE: In case it's useful here's a description of the **${speaker.name}** character: ` +
-      cleanCardText(trimRoleInstruction(speaker.description || speaker.roleInstruction), speaker.name).slice(0, 1200);
+      cleanCardText(trimRoleInstruction(speaker.description || speaker.roleInstruction), speaker.name);
     const msgs = [
       ...promptHistoryLines(history),
       ...((isProactive || isBlind) ? [] : [`[[Игрок]]: ${shownUser}`]),
     ];
     const loreLine = loreMessageForThread();
     const cityContext = cityContextForGeneral(st);
-    const cityBlock = cityContext ? `<CITY CONTEXT> (текущая ситуация в городе — используй, если уместно; не выдумывай новых фактов и не меняй место/время)\n${cityContext}\n</CITY CONTEXT>` : '';
-    const bgBlock = backgroundBlock(st, 6);
+    const cityBlock = cityContext ? `<CITY CONTEXT> (что происходит прямо сейчас — используй, если уместно; не выдумывай новых фактов и не меняй место/время)\n${cityContext}\n</CITY CONTEXT>` : '';
+    const bgBlock = backgroundBlock(st, 4);
+    const encBlock = encounterBlock(st, { compact: true });
+    const ptsBlock = pointsBlock(st, { compact: true });
     const isActiveSpeaker = active.some(a => a.toLowerCase() === speaker.name.toLowerCase());
     const scenarioBlock = st.generalScenario
       ? `<GENERAL CHAT SCENARIO / TASK>\n${scenarioBody(st, isActiveSpeaker ? 'active' : 'passive')}\n</GENERAL CHAT SCENARIO / TASK>`
       : '';
     const visBlock = scenarioVisibilityBlock(st, isActiveSpeaker ? 'active' : 'passive');
-    const eventBlock = (st.generalEventLog || []).length
-      ? `<EVENT LOG / события по сценарию>\n${st.generalEventLog.slice(-4).map(e => '• ' + cleanMemoryText(e)).join('\n')}\n</EVENT LOG>`
+    const eventLines = (st.generalEventLog || []).length
+      ? st.generalEventLog.slice(-2).map(e => cleanMemoryText(e))
+      : rawHistory.filter(l => /^Событие:\s*/i.test(String(l))).slice(-2).map(l => cleanMemoryText(String(l).replace(/^Событие:\s*/i, '')));
+    const eventBlock = eventLines.filter(Boolean).length
+      ? `<EVENT LOG / что происходит прямо сейчас>\n${eventLines.filter(Boolean).map(e => '• ' + e).join('\n')}\n</EVENT LOG>`
       : '';
     const blindNames = generalBlindNames(st);
     const rosterBlock = `<PARTICIPANTS>\n🗣 Активные (с игроком, участвуют в разговоре и знают общий контекст): ${active.join(', ')}\n${passive.length ? '👀 Пассивные (присутствуют в сцене, но молчат и не осведомлены о том, что не было сказано вслух): ' + passive.join(', ') : ''}\n${blindNames.length ? '🙈 Не видят игрока (молчат, видят только сообщения сценария и события): ' + blindNames.join(', ') : ''}\n</PARTICIPANTS>`;
@@ -1839,14 +2068,16 @@ async function buildGeneralResponse(st, userText, job) {
         + ' Only active participants speak. Never write lines, thoughts or actions for passive participants or the player. You only know what was said aloud in your presence, what is in <MESSAGES> and <CITY CONTEXT>; passive participants know even less — do not assume they heard private asides or messages addressed to someone else.'
         + (isBlind ? ' IMPORTANT: You cannot see or hear anything the player says or types — no player message was addressed to you. Never mention, quote or react to the player or their words; react only to other characters, <EVENT LOG>, <SCENARIO> and <CITY CONTEXT>.' : '')
         + (visBlock ? ' Follow <VISIBLE TO EVERYONE>' + (isActiveSpeaker ? ' and <VISIBLE ONLY TO ACTIVE (WITH PLAYER)>' : '') + ' — do not use facts marked only for others.' : '')
-        + (st.generalScenario ? ' Follow <GENERAL CHAT SCENARIO / TASK> as the shared premise and do not contradict it.' : (!isProactive && !history.length ? ' This is the start of the general chat: greet briefly and ask the player for context, or open naturally from <CITY CONTEXT> (place, time, recent events).' : ''));
+        + (st.generalScenario ? ' Follow <GENERAL CHAT SCENARIO / TASK> as the shared premise and do not contradict it.' : (!isProactive && !history.length ? ' This is the start of the general chat: greet briefly and ask the player for context, or open naturally from <CITY CONTEXT> (place, time, recent events).' : ''))
+        + ' Постоянные персонажи и сюжеты из <ENCOUNTERS> могут появиться по ходу сюжета и встретить одного или нескольких участников, не обязательно игрока: следуй <ENCOUNTERS> и их карточкам, когда они в сцене.';
     return [
       'Below are some general notes, and then some MESSAGES between several characters. Use this context to complete the \'>>> TASK\' which is specified at the end of this instruction.',
-      '', IMPORTANT_NOTES_TEXT, '\n---\n',
+      '', IMPORTANT_NOTES_TEXT, behaviorHeadBlock(), '\n---\n',
       speakerDesc,
       '\n---\n',
       cityBlock,
       bgBlock,
+      encBlock,
       scenarioBlock,
       eventBlock,
       visBlock,
@@ -1854,7 +2085,10 @@ async function buildGeneralResponse(st, userText, job) {
       'The messages so far:', '', '<MESSAGES>', formatMessagesText([...(loreLine ? [loreLine] : []), ...msgs], speaker.name), '</MESSAGES>',
       '', needTag ? IMAGE_MENTION_NOTE : '',
       `Note: All story characters should speak/act for themselves only. Keep each character's actions contained within their *own* messages.`,
+      ptsBlock,
+      behaviorTailBlock(),
       speaker.reminderMessage ? `\nREMINDER for writing ${speaker.name}'s messages: "${cleanCardText(speaker.reminderMessage, speaker.name)}"` : '',
+      charStatPrompt(st, speaker.name, { withSheet: false }),
       '', `>>> TASK: ${task}`,
     ].filter(Boolean).join('\n').trim();
   };
@@ -1872,11 +2106,13 @@ async function buildGeneralResponse(st, userText, job) {
     .replace(new RegExp('^' + escapeRe(speaker.name) + ':\\s*', 'i'), '')
     .replace(/\n\[\[[\s\S]*$/, '').trim();
   let reply = cleanGenText(gen?.text);
+  recalcAfterMessage(st, gen?.text, { actors: [speaker.name] });
   let tag = extractImageTag(reply);
   if (!tag && needTag) {
     try {
       const retry = await generateAi({ instruction: build(true), startWith, stopSequences, label: `Общий чат · ${speaker.name} (маркер)` });
       const retryReply = cleanGenText(retry?.text);
+      recalcAfterMessage(st, retry?.text, { actors: [speaker.name] });
       tag = extractImageTag(retryReply);
       if (tag) { reply = retryReply; gen = { ...gen, info: retry?.info || gen?.info }; }
     } catch (e) { console.warn('General chat tag retry failed:', e); }
@@ -1901,6 +2137,7 @@ async function buildGeneralResponse(st, userText, job) {
   const cr = cleanMemoryText(reply);
   if (cr) rawHistory.push(`${speaker.name}: ${cr}`);
   trimHistory(rawHistory, 16000);
+  maybeEncounter(st, { chance: 0.25, announce: true });
   return { text: reply, card: speaker, history, info: gen?.info || null, photo, promoted, blind: isBlind };
 }
 
@@ -1934,6 +2171,8 @@ function scenarioExtraNote(st, sc) {
     city ? `<CITY CONTEXT> (текущая ситуация в городе — используй, если уместно; не выдумывай новых фактов)\n${city}\n</CITY CONTEXT>` : '',
     `🎬 СЦЕНАРИЙ (веди строго по нему):\n${sc.text || '(сценарий ещё не задан)'}`,
     `👥 Участники сцены: ${sc.participants.join(', ') || '(не выбраны)'}. Пиши только от своего имени, не пиши за других участников и за игрока.`,
+    encounterBlock(st, { compact: true }),
+    pointsBlock(st, { compact: true }),
   ].filter(Boolean).join('\n\n');
 }
 function cleanScenarioText(text, name) {
@@ -1987,6 +2226,7 @@ async function generateGeneralScenario(st, idea = '') {
   const city = cityContextForGeneral(st);
   const loreLine = loreMessageForThread();
   const bg = backgroundBlock(st, 6);
+  const enc = encounterBlock(st, { compact: true });
   const instruction = [
     'Ты — сценарист («Режиссёр сюжета») ролевой игры «Город».',
     'Придумай короткий играбельный сценарий/задачу для ОБЩЕГО ЧАТА на русском (3–5 предложений): обстановка, завязка, конфликт или интрига, чем заняты участники и первый шаг истории.',
@@ -1996,7 +2236,10 @@ async function generateGeneralScenario(st, idea = '') {
     idea ? `Пожелание игрока: ${idea}` : 'Пожеланий нет — придумай завязку под текущую обстановку и участников.',
     city ? `<CITY CONTEXT>\n${city}\n</CITY CONTEXT>` : '',
     bg,
+    enc,
+    pointsBlock(st),
     loreLine ? `<LORE>\n${loreLine}\n</LORE>` : '',
+    'В сценарии могут появиться постоянные персонажи и сюжеты из <ENCOUNTERS> — они встречаются участникам (не обязательно игроку) сами, по ходу событий.',
   ].filter(Boolean).join('\n\n');
   const gen = await generateAi({ instruction, stopSequences: ['\n\n---'], label: '📜 Сценарий общего чата' });
   const text = String(gen?.text || '').replace(/^\s*(сценарий|задача|завязка)\s*:/i, '').trim();
@@ -2008,25 +2251,30 @@ async function generateGeneralEvent(st, idea = '') {
   generalNormalize(st);
   const city = cityContextForGeneral(st);
   const loreLine = loreMessageForThread();
-  const bg = backgroundBlock(st, 6);
-  const events = (st.generalEventLog || []).slice(-4);
-  const recentGeneral = (st.generalMessages || []).slice(-8);
+  const bg = backgroundBlock(st, 4);
+  const enc = encounterBlock(st);
+  const events = (st.generalEventLog || []).slice(-3);
+  const recentGeneral = (st.generalMessages || []).slice(-6);
   const instruction = [
     'Ты — генератор событий / симулятор сценария ролевой игры «Город».',
     'Продвинь текущий сценарий на ОДИН шаг: опиши одно конкретное новое событие или поворот (2–4 предложения на русском), который меняет обстановку, создаёт новую задачу или подталкивает участников к действию.',
     'Опирайся строго на сценарий, предыдущие события, текущее состояние города, участников и фоновый состав. Не противоречь уже случившемуся, не выдумывай глобальных фактов о городе.',
     'НЕ пиши реплик, мыслей и действий от имени персонажей или игрока, не добавляй заголовков, списков и подсказок — только текст события, к которому персонажи смогут отреагировать.',
+    'Время от времени событие должно сводить одного или нескольких участников сцены (не обязательно игрока) с кем-то или чем-то из <ENCOUNTERS>: они приходят сами по ходу сюжета, без вызова игрока.',
     st.generalScenario ? `<SCENARIO>\n${cleanMemoryText(st.generalScenario)}\n</SCENARIO>` : '<SCENARIO>Сценарий не задан — двигай текущую ситуацию в городе.</SCENARIO>',
     events.length ? `<EVENT LOG / что уже произошло>\n${events.map(e => '• ' + e).join('\n')}\n</EVENT LOG>` : '',
     city ? `<CITY CONTEXT>\n${city}\n</CITY CONTEXT>` : '',
     `Участники общего чата: ${st.generalParticipants.join(', ')}.`,
     bg,
+    enc,
+    pointsBlock(st),
     recentGeneral.length ? `<RECENT CHAT>\n${recentGeneral.join('\n')}\n</RECENT CHAT>` : '',
     loreLine ? `<LORE>\n${loreLine}\n</LORE>` : '',
     idea ? `Направление от игрока: ${idea}` : '',
   ].filter(Boolean).join('\n\n');
   const gen = await generateAi({ instruction, stopSequences: ['\n\n---'], label: '⚡ Генератор событий' });
   const text = String(gen?.text || '').replace(/^\s*(событие|события|ход)\s*:/i, '').replace(/\n+/g, ' ').trim().slice(0, 800);
+  recalcAfterMessage(st, text, { scene: true });
   return { text, info: gen?.info || null };
 }
 // Реплика «слепого» участника: он видит только сообщения сценария/событий и ничего из чата.
@@ -2037,12 +2285,12 @@ async function buildBlindScenarioReply(st, name = '') {
   if (!target) return null;
   const card = await getCharacter(target);
   const vis = scenarioVisibilityBlock(st, 'blind');
-  const events = (st.generalEventLog || []).slice(-4);
+  const events = (st.generalEventLog || []).slice(-2);
   const instruction = [
     'Below are some general notes, and then some MESSAGES between several characters. Use this context to complete the \'>>> TASK\' which is specified at the end of this instruction.',
     '', IMPORTANT_NOTES_TEXT, '\n---\n',
     `NOTE: In case it's useful here's a description of the **${card.name}** character: ` +
-      cleanCardText(trimRoleInstruction(card.description || card.roleInstruction), card.name).slice(0, 1200),
+      cleanCardText(trimRoleInstruction(card.description || card.roleInstruction), card.name),
     '\n---\n',
     cityContextForGeneral(st) ? `<CITY CONTEXT>\n${cityContextForGeneral(st)}\n</CITY CONTEXT>` : '',
     st.generalScenario ? `<SCENARIO>\n${scenarioBody(st, 'blind')}\n</SCENARIO>` : '',
@@ -2051,6 +2299,8 @@ async function buildBlindScenarioReply(st, name = '') {
     'The messages so far:', '', '<MESSAGES>',
     ...(events.length ? events.map(e => `Сценарий: ${cleanMemoryText(e)}`) : (st.generalScenario ? ['Сценарий: ' + scenarioBody(st, 'blind')] : [])),
     '</MESSAGES>',
+    '<КАК ИСПОЛЬЗОВАТЬ>', (pointsSystem?.usage || ''), 'Таблица только для поведения, не произносить вслух.', '</КАК ИСПОЛЬЗОВАТЬ>',
+    statSheetText(st, card.name),
     '',
     card.reminderMessage ? `\nREMINDER for writing ${card.name}'s messages: "${cleanCardText(card.reminderMessage, card.name)}"` : '',
     '', `>>> TASK: Напиши 1 короткую реплику/действие от имени ${card.name} в ответ только на сообщения сценария и события выше. Ты НЕ видишь игрока, его реплик и переписки других персонажей — не упоминай игрока, не отвечай ему и не придумывай того, чего нет в сценарии и событиях. Не пиши за других персонажей.`,
@@ -2074,7 +2324,9 @@ async function buildScenarioNarrator(st) {
   ].filter(Boolean).join('\n').trim();
   const gen = await generateAi({ instruction, stopSequences: ['\n\n[[', '\n[['], label: '🎬 Сценарий · ход' });
   const text = cleanScenarioText(gen?.text, 'Сценарий');
+  recalcAfterMessage(st, text, { scene: true });
   pushScenario(sc, 'Сценарий', text);
+  maybeEncounter(st, { chance: 0.35, mode: 'scenario' });
   return { text: text || 'Сценарий не ответил — попробуйте ещё раз.', info: gen?.info || null };
 }
 // Ответ одного актуального персонажа в сценарии (или всех по очереди при multiple).
@@ -2101,17 +2353,20 @@ async function buildScenarioReplies(st, userText, job) {
       task: needTag ? imageTagTask(card, shownUser || 'пришли селфи', { strict })
         : `Write the next 1–2 messages as ${card.name} only, reacting to the scenario and the current city situation. Stay in character, address the player and other participants naturally, do not write for the player or for other participants, and do not answer commands.`,
       withImageNote: needTag,
-      extraNote: scenarioExtraNote(st, sc),
+      behaviorHead: behaviorHeadBlock(),
+      extraNote: [scenarioExtraNote(st, sc), charStatPrompt(st, card.name, { withSheet: false })].filter(Boolean).join('\n\n'),
     });
     const startWith = `[[${card.name} (using the REMINDER)]]:`;
     const stopSequences = ['\n\n[[', '\n[['];
     let gen = await generateAi({ instruction: build(false), startWith, stopSequences, label: `Сценарий · ${card.name}` });
     let reply = cleanScenarioText(gen?.text, card.name);
+    recalcAfterMessage(st, reply, { actors: [card.name] });
     let tag = extractImageTag(reply);
     if (!tag && needTag) {
       try {
         const retry = await generateAi({ instruction: build(true), startWith, stopSequences, label: `Сценарий · ${card.name} (маркер)` });
         const retryReply = cleanScenarioText(retry?.text, card.name);
+        recalcAfterMessage(st, retryReply, { actors: [card.name] });
         tag = extractImageTag(retryReply);
         if (tag) { reply = retryReply; gen = { ...gen, info: retry?.info || gen?.info }; }
       } catch (e) { console.warn('Scenario tag retry failed:', e); }
@@ -2130,6 +2385,7 @@ async function buildScenarioReplies(st, userText, job) {
     lastInfo = gen?.info || lastInfo;
     if (!sender) { sender = card.name; senderLabel = `🎭 Сценарий · ${card.name}`; }
   }
+  maybeEncounter(st, { chance: 0.35, mode: 'scenario' });
   return {
     text: lines.join('\n\n'),
     sender: isMulti ? '' : sender,
@@ -2306,6 +2562,10 @@ function renderState() {
   $('dialogEl').textContent = st.dialog ? `${st.dialog.participants.join(', ')} @ ${st.dialog.place || st.place}` : 'не открыт';
   $('worldEl').textContent = `${world.locations.length} локаций · ${allPeople(st).length} жителей · ${world.events.length} событий`;
   $('loreEl').textContent = `${(st.lore || []).length + loadSavedLoreEntries().length} записей · лор читают все персонажи`;
+  statsEnsure(st);
+  initializeCast(st);
+  $('pointsEl').textContent = pointsCompactLine(st);
+  $('relationsEl').textContent = `${Object.keys(st.generalPairs || {}).length} пар · симпатия 0–100 · статусы 0–7`;
   const chips = $('sectionChipsEl');
   chips.replaceChildren();
   for (const [label, cmd] of [
@@ -2557,6 +2817,7 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
           st.hour = (Number(st.hour) + 1) % 24;
           if (st.hour === 0) st.day = (Number(st.day) || 1) + 1;
           st.generalLastEventAt = Date.now();
+          if (!encounterNames().some(n => ev.toLowerCase().includes(n))) maybeEncounter(st, { chance: 0.35 });
         }
         st.lastResponse = `⚡ Событие по сценарию\n${ev}`;
         replyTag = '⚡ Событие';
@@ -2629,6 +2890,10 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
         state: { locations: st.openPlaces, people: st.knownPeople, place: st.place },
       });
       replyTag = 'Город';
+    }
+    if (st.pendingEncounterNote) {
+      st.lastResponse = (st.lastResponse ? st.lastResponse + '\n\n' : '') + st.pendingEncounterNote;
+      delete st.pendingEncounterNote;
     }
     save();
 
@@ -2923,6 +3188,7 @@ async function init() {
   $('newDialogBtn').onclick = () => testMessage('/new');
   $('refreshCharBtn').onclick = () => testMessage('/refreshchar');
   $('loreBtn').onclick = () => testMessage('/lore');
+  $('pointsBtn').onclick = () => testMessage('/points');
   $('loadCharBtn').onclick = () => {
     const url = $('charUrlInput').value.trim();
     if (!url) return;
@@ -2956,6 +3222,27 @@ async function init() {
   } catch (e) {
     console.warn('background-cast.json load failed', e);
   }
+  try {
+    encounterCast = await (await fetch('src/world/encounter-cast.json')).json();
+  } catch (e) {
+    console.warn('encounter-cast.json load failed', e);
+  }
+  try {
+    pointsSystem = await (await fetch('src/world/points-system.json')).json();
+  } catch (e) {
+    console.warn('points-system.json load failed', e);
+  }
+  try {
+    behaviorPrompt = await (await fetch('src/world/behavior-prompt.md')).text();
+  } catch (e) {
+    console.warn('behavior-prompt.md load failed', e);
+  }
+  try {
+    behaviorGuide = await (await fetch('src/world/behavior-guide.md')).text();
+  } catch (e) {
+    console.warn('behavior-guide.md load failed', e);
+  }
+  for (const st of Object.values(cfg.worlds || {})) initializeCast(st);
   lore.locations = world.locations.map(l => `- ${l.name}: ${String(l.info || '').replace(/\s+/g, ' ').slice(0, 70)}`).join('\n');
   lore.people = world.people.slice(0, 45).map(p => `- ${p.name} — ${p.role || 'житель'}${p.trait ? '; ' + p.trait : ''}`).join('\n')
     + `\n(в библиотеке ${world.people.length} жителей; полный список — /people, карточка — /info <имя>)`;

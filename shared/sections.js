@@ -155,6 +155,9 @@ export const HELP_TEXT = [
   '🎭 /background [Имя] — фоновый состав; /create Имя — создать из них персонажа для диалога',
   '📜 /genscenario [текст|auto|clear] — сценарий/задача для общего чата перед началом',
   '⚡ /genstep [направление] — генератор событий: продвинуть сценарий на шаг; /genauto on|off [мин] — авто-симуляция',
+  '✨ /encounter [Имя] [кому] — встреча с постоянным персонажем или сюжетом из /encounters; они появляются в любом сюжете сами, не обязательно игроку.',
+  '🏆 /points [Имя ±N|reset] — очки доминации (100 = полный контроль сюжета); /relations [Имя] — симпатия 0–100 и статусы 0–7',
+  '📊 /stats [Имя] — таблица характеристик персонажей (настроение, похоть, раскрепощённость, карма, похуй, желание, очки)',
   '🎬 /scenario [текст|auto] — отдельный сценарный режим: сценарий → участники → ответ / запуск / все ответят',
   '🔄 /menu — главное меню',
   '',
@@ -175,6 +178,7 @@ const COMMAND_SECTION = {
   '/genscenario': 'char', '/genscen': 'char', '/общийсценарий': 'char', '/задача': 'char',
   '/genstep': 'char', '/gensim': 'char', '/genevent': 'char', '/gennext': 'char', '/событие': 'char', '/продвинуть': 'char', '/симуляция': 'char', '/genblindreply': 'char',
   '/genauto': 'char', '/автособытия': 'char',
+  '/encounter': 'char', '/enc': 'char', '/встреча': 'char', '/генвстреча': 'char', '/encounters': 'char', '/встречи': 'char',
   '/scenario': 'scenario', '/сценарий': 'scenario', '/scene': 'scenario',
   '/scenadd': 'scenario', '/scenstart': 'scenario', '/scenrun': 'scenario',
   '/scenreply': 'scenario', '/scenmulti': 'scenario', '/scenreset': 'scenario',
@@ -311,6 +315,9 @@ export function deriveButtons({ section = 'main', text = '', state = {}, extraBu
         cmd: '/genstatus ' + n,
       })),
       { label: '⚡ Событие', cmd: '/genstep' },
+      { label: '✨ Встреча', cmd: '/encounter' },
+      { label: '🏆 Баллы', cmd: '/points' },
+      { label: '📊 Таблица', cmd: '/stats' },
       { label: '📜 Сценарий', cmd: '/genscenario' },
       { label: '🎭 Фоновые', cmd: '/background' },
       { label: '🖼️ Фото', cmd: '/image ' + (/^[👥➕👀🗣🎭✅➖]/.test(String(text || '').trim()) ? 'селфи' : commandArg(text).split('\n')[0].slice(0, 40) || 'селфи') },
@@ -318,7 +325,7 @@ export function deriveButtons({ section = 'main', text = '', state = {}, extraBu
       { label: '🏙️ К Городу', cmd: '/city' },
       { label: '🔄 Меню', cmd: '/menu' },
     ];
-    return dedupeButtons(buttons).slice(0, 10);
+    return dedupeButtons(buttons).slice(0, 13);
   }
   if (mode === 'character') {
     const buttons = [
@@ -399,7 +406,7 @@ export function deriveButtons({ section = 'main', text = '', state = {}, extraBu
 }
 
 export function telegramKeyboard(flatButtons, chatState) {
-  const items = flatButtons.slice(0, 10);
+  const items = flatButtons.slice(0, chatState?.mode === 'general' ? 13 : 10);
   const registry = [];
   const rows = [];
   for (let i = 0; i < items.length; i += 2) {

@@ -148,6 +148,9 @@ const HELP_TEXT = [
   '🎭 /background [Имя] — фоновый состав (участвует в сцене, не говорит); /create Имя — создать из них персонажа для диалога',
   '📜 /genscenario [текст|auto|clear] — сценарий/задача общего чата перед началом',
   '⚡ /genstep [направление] — генератор событий: продвинуть сценарий на шаг; /genauto on|off [мин] — авто-симуляция',
+  '✨ /encounter [Имя] [кому] — встреча с персонажем или сюжетом из /encounters (Тарквин, Морвенна, Элария, Dungeon Master, The Sex Game sweat, Sophia, Neptune, Succubus Curse RPG, The ferma, Morana); /encounters — список. Они появляются в любом сюжете сами, не обязательно игроку.',
+  '🏆 /points [Имя ±N|reset] — очки доминации (100 = полный контроль сюжета, «игрушка на поводке»); /relations [Имя] — таблица симпатии 0–100 и статусов 0–7',
+  '📊 /stats [Имя] — таблица характеристик персонажей (настроение, похоть, раскрепощённость, карма, похуй, желание, очки)',
   '🎬 /scenario [текст|auto] — сценарный режим: сначала сценарий, затем участники из добавленных персов; /scenadd, /scenstart, /scenrun, /scenreply, /scenmulti, /scenreset',
   'В режиме персонажа любой свободный текст — реплика ему.',
 ].join('\n');
@@ -166,6 +169,9 @@ const COMMAND_SECTION = {
   '/genscenario': 'char', '/genscen': 'char', '/общийсценарий': 'char', '/задача': 'char',
   '/genstep': 'char', '/gensim': 'char', '/genevent': 'char', '/gennext': 'char', '/событие': 'char', '/продвинуть': 'char', '/симуляция': 'char', '/genblindreply': 'char',
   '/genauto': 'char', '/автособытия': 'char',
+  '/encounter': 'char', '/enc': 'char', '/встреча': 'char', '/генвстреча': 'char', '/encounters': 'char', '/встречи': 'char',
+  '/points': 'char', '/баллы': 'char', '/очки': 'char', '/relations': 'char', '/симпатия': 'char', '/matrix': 'char', '/матрица': 'char',
+  '/stats': 'char', '/таблица': 'char', '/статы': 'char', '/хар': 'char',
   '/scenario': 'scenario', '/сценарий': 'scenario', '/scene': 'scenario',
   '/scenadd': 'scenario', '/scenstart': 'scenario', '/scenrun': 'scenario',
   '/scenreply': 'scenario', '/scenmulti': 'scenario', '/scenreset': 'scenario',
@@ -192,6 +198,16 @@ const CHARACTERS = {
   'генератор': '18 image generator 💋 🔥',
   'img': '18 image generator 💋 🔥',
   'image': '18 image generator 💋 🔥',
+  'тарквин': 'Тарквин',
+  'морвенна': 'Морвенна',
+  'элария': 'Элария',
+  'dungeon master': 'Dungeon Master',
+  'the sex game sweat': 'The Sex Game sweat',
+  'sophia': 'Sophia',
+  'neptune': 'Neptune',
+  'succubus curse rpg': 'Succubus Curse RPG',
+  'the ferma': 'The ferma',
+  'morana': 'Morana',
 };
 const IMAGE_COMMANDS = new Set(['/image', '/photo', '/img', '/фото', '/картинка']);
 const CHAR_CONTROL_COMMANDS_EXTRA = new Set(['/prompt', '/view', '/initiative', '/resetproactive', '/proactiveinfo', '/new', '/newchat', '/reset', '/lore', '/refreshchar', '/reloadchar', '/loadchar']);
@@ -231,6 +247,9 @@ const GENERAL_ROSTER_CMDS = new Set([
   '/create', '/gencreate', '/создать', '/персонаж',
   '/background', '/bg', '/фон', '/cast',
   '/genscenario', '/genscen', '/общийсценарий', '/задача',
+  '/encounter', '/enc', '/встреча', '/генвстреча', '/encounters', '/встречи',
+  '/points', '/баллы', '/очки', '/relations', '/симпатия', '/matrix', '/матрица',
+  '/stats', '/таблица', '/статы', '/хар',
 ]);
 function generalActiveNames(st) {
   const names = Array.isArray(st?.generalParticipants) && st.generalParticipants.length ? st.generalParticipants : ['Кира', 'София'];
@@ -432,6 +451,9 @@ function deriveButtons({ section = 'main', text = '', state = {}, extraButtons =
         cmd: '/genstatus ' + n,
       })),
       { label: '⚡ Событие', cmd: '/genstep' },
+      { label: '✨ Встреча', cmd: '/encounter' },
+      { label: '🏆 Баллы', cmd: '/points' },
+      { label: '📊 Таблица', cmd: '/stats' },
       { label: '📜 Сценарий', cmd: '/genscenario' },
       { label: '🎭 Фоновые', cmd: '/background' },
       { label: '🖼️ Фото', cmd: '/image ' + (/^[👥➕👀🗣🎭✅➖]/.test(String(text || '').trim()) ? 'селфи' : commandArg(text).split('\n')[0].slice(0, 40) || 'селфи') },
@@ -439,7 +461,7 @@ function deriveButtons({ section = 'main', text = '', state = {}, extraButtons =
       { label: '🏙️ К Городу', cmd: '/city' },
       { label: '🔄 Меню', cmd: '/menu' },
     ];
-    return dedupeButtons(buttons).slice(0, 10);
+    return dedupeButtons(buttons).slice(0, 13);
   }
   if (mode === 'character') {
     const buttons = [
@@ -480,7 +502,7 @@ function deriveButtons({ section = 'main', text = '', state = {}, extraButtons =
   return dedupeButtons(buttons).slice(0, 10);
 }
 function telegramKeyboard(flatButtons, chatState) {
-  const items = flatButtons.slice(0, 10);
+  const items = flatButtons.slice(0, chatState?.mode === 'general' ? 13 : 10);
   const registry = []; const rows = [];
   for (let i = 0; i < items.length; i += 2) {
     const row = [];
@@ -570,7 +592,15 @@ function respondLocally(commandText, st) {
     if (GENERAL_ROSTER_CMDS.has(cmd)) {
       return cmd === '/create' || cmd === '/gencreate' || cmd === '/создать' || cmd === '/персонаж'
         ? { text: 'Для создания персонажа из фонового состава нужна открытая вкладка моста (Perchance). /background — список.', section: 'char' }
-        : { text: `👥 <b>Общий чат</b>\n${generalRosterLine(st)}\nНапишите свободно — ответит активный по очереди, или @Имя, чтобы обратиться лично. /genadd Имя — добавить, /genremove Имя — убрать, /genactive / /genpassive / /genblind / /gensee / /genstatus — статусы (🙈 видит только сценарий). /genscenario — сценарий, /genstep — следующее событие, /genauto on|off — авто-симуляция, /background — фоновые, /create Имя — создать персонажа.`, section: 'char', isHtml: true };
+        : ['/encounters', '/встречи'].includes(cmd)
+          ? { text: '✨ Постоянные персонажи и сюжеты (Тарквин, Морвенна, Элария, Dungeon Master, The Sex Game sweat, Sophia, Neptune, Succubus Curse RPG, The ferma, Morana) — часть любого сюжета. Встречаются участникам сами, не обязательно игроку. /encounter [Имя] [кому] — вызвать встречу (нужна открытая вкладка моста).', section: 'char' }
+          : ['/points', '/баллы', '/очки'].includes(cmd)
+            ? { text: '🏆 Очки и таблица персонажей пересчитываются системой после каждого хода. При 100 очков — полная доминация над сюжетом («игрушка на поводке»), сопротивление возможно только у другого с 100. Точные очки, характеристики и таблица симпатии — в открытой вкладке моста (/points, /stats, /relations).', section: 'char' }
+          : ['/stats', '/таблица', '/статы', '/хар'].includes(cmd)
+            ? { text: '📊 Таблица персонажей: ❤ настроение (5/20), 🔥 похоть, 🗣 раскрепощённость, ⚖ карма, 🥱 похуй, 💓 желание, 🏆 очки. Открытая вкладка моста покажет таблицу всех персонажей (/stats).', section: 'char' }
+          : ['/relations', '/симпатия', '/matrix', '/матрица'].includes(cmd)
+            ? { text: '💞 Статусы пар: 0 незнакомы, 1 знакомы, 2 друзья, 3 искра, 4 секс без чувств, 5 фетиш бро, 6 отношения, 7 родственник. Симпатия 0–100 «каждый с каждым»; родственникам и с партнёром близость только при симпатии ≥85. Полная таблица — в открытой вкладке моста.', section: 'char' }
+          : { text: `👥 <b>Общий чат</b>\n${generalRosterLine(st)}\nНапишите свободно — ответит активный по очереди, или @Имя, чтобы обратиться лично. /genadd Имя — добавить, /genremove Имя — убрать, /genactive / /genpassive / /genblind / /gensee / /genstatus — статусы (🙈 видит только сценарий). /genscenario — сценарий, /genstep — следующее событие, /genauto on|off — авто-симуляция, /encounter — встречи (/encounters — список), /background — фоновые, /create Имя — создать персонажа.`, section: 'char', isHtml: true };
     }
     const who = pick(generalActiveNames(st));
     const line = who === 'Кира'
@@ -870,15 +900,30 @@ export class BridgeHub {
   async sendPrompt(chatId, id) {
     const entry = await this.withState(() => this.chat(chatId).promptLog?.[String(id)] || null);
     if (!entry?.text) return this.deliver(chatId, 'Промт для этого сообщения уже вытеснен из истории (хранятся последние 20).', { section: 'char' });
-    const head = entry.meta?.label ? `<b>🔍 Промт · ${escHtml(entry.meta.label)}</b>` : '<b>🔍 Что отправлено модели</b>';
-    const info = entry.meta?.tokens ? `\n≈${Number(entry.meta.tokens)} токенов` : '';
-    const full = `${head}${info}\n<pre>${escHtml(entry.text).slice(0, 3800)}</pre>`;
-    const res = await tg(this.env.BOT_TOKEN, 'sendMessage', {
-      chat_id: chatId, text: full, parse_mode: 'HTML', disable_web_page_preview: true,
-      reply_markup: withDeleteRow({ inline_keyboard: [] }),
-    });
-    if (res?.result?.message_id) await this.withState(() => trackBotMessage(this.chat(chatId), res.result.message_id));
-    return res;
+    const label = entry.meta?.label ? ` · ${escHtml(entry.meta.label)}` : '';
+    const info = entry.meta?.tokens ? ` ≈${Number(entry.meta.tokens)} токенов` : '';
+    // Telegram ограничивает одно сообщение 4096 символами — делим полный промт на части,
+    // чтобы «🔍 Промт» показывал ровно то, что ушло модели, без обрезки посреди слова.
+    const chunks = [];
+    let rest = String(entry.text);
+    while (rest.length > 3400) {
+      let cut = rest.lastIndexOf('\n', 3400);
+      if (cut < 1000) cut = 3400;
+      chunks.push(rest.slice(0, cut));
+      rest = rest.slice(cut);
+    }
+    if (rest) chunks.push(rest);
+    let last = null;
+    for (let i = 0; i < chunks.length; i++) {
+      const head = `<b>🔍 Промт${label}${info}${chunks.length > 1 ? ` · часть ${i + 1}/${chunks.length}` : ''}</b>\n`;
+      last = await tg(this.env.BOT_TOKEN, 'sendMessage', {
+        chat_id: chatId, text: head + `<pre>${escHtml(chunks[i])}</pre>`,
+        parse_mode: 'HTML', disable_web_page_preview: true,
+        reply_markup: withDeleteRow({ inline_keyboard: [] }),
+      });
+      if (last?.result?.message_id) await this.withState(() => trackBotMessage(this.chat(chatId), last.result.message_id));
+    }
+    return last;
   }
   async enqueue(chatId, text, { mode, character, kind = 'message', userMessageId = null, resetScope = '', start = false, scenario = null, general = null } = {}) {
     const st = this.chat(chatId);
