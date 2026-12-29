@@ -15,7 +15,7 @@ const $ = id => document.getElementById(id);
 let cfg = {
   workerUrl: '', bridgeToken: '', connected: false,
   worlds: {}, feed: [], lastChatId: 'local',
-  dynamicCards: {}, createdCards: {}, charUrls: {},
+  dynamicCards: {}, createdCards: {}, charUrls: {}, charAliases: {},
 };
 try {
   const saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
@@ -35,6 +35,7 @@ let parameterPhrases = {};
 let relationsSeed = { characters: {} };
 let charLocationsDefault = { default: 'Улица', locations: {} };
 let styleBook = { note: '', styles: {}, explicit: {}, rules: [] };
+let peopleLibEntries = [];
 const CREATED_REMINDER = 'Пиши коротко, до 3 предложений, без мета и воды. Следуй стилю общения, уровню симпатии и другим характеристикам.';
 function encounterNames() {
   return (encounterCast.characters || []).map(c => String(c.name || '').toLowerCase());
@@ -54,6 +55,8 @@ let generating = false;
 let stateTimer = null;
 const pendingJobs = [];
 
+// Отладочный доступ к состоянию моста (для локальных тестов и ручного восстановления).
+window.__bridgeCfg = cfg;
 function save() {
   try { localStorage.setItem(LS_KEY, JSON.stringify(cfg)); } catch (e) {}
 }
@@ -138,6 +141,13 @@ const GENERAL_CMDS = new Set([
   '/move', '/переместить', '/локация', '/gochar',
   '/locs', '/локации', '/ктогде', '/wherechar',
   '/gensay', '/genreply', '/ответитьза', '/заперса', '/отимени',
+  '/edit', '/charcard', '/редактировать', '/карточка',
+  '/charmem', '/memchar', '/памятьперса', '/память',
+  '/summarize', '/summarychar', '/саммари', '/суммари', '/вью',
+  '/alias', '/псевдоним', '/nick', '/nickname', '/aliases',
+  '/lib', '/библиотека', '/peoplelib', '/персы',
+  '/libadd', '/добавитьизбиблиотеки', '/libcreate',
+  '/addchar', '/добавитьперса', '/importchar', '/персссылка',
 ]);
 function generalNormalize(st) {
   if (!Array.isArray(st.generalParticipants) || !st.generalParticipants.length) st.generalParticipants = ['Кира', 'София'];
@@ -298,7 +308,361 @@ function saveCreatedCard(card) {
   if (!cfg.createdCards || typeof cfg.createdCards !== 'object') cfg.createdCards = {};
   cfg.createdCards[card.name] = card;
   characterCards[card.name] = card;
+  if (cfg.dynamicCards?.[card.name]) {
+    cfg.dynamicCards[card.name] = { card, fetchedAt: Date.now(), shareUrl: card.shareUrl || '' };
+  }
   save();
+}
+
+// --- Псевдонимы, библиотека персонажей, ручное редактирование карточек и памяти ---
+if (!cfg.charAliases || typeof cfg.charAliases !== 'object') cfg.charAliases = {};
+function canonicalAlias(raw) {
+  return cfg.charAliases?.[String(raw || '').trim().toLowerCase()] || '';
+}
+function uniqueCharKey(st, base) {
+  const clean = String(base || '').trim() || 'Новый персонаж';
+  const taken = n => !!cfg.createdCards?.[n]
+    || (st?.generalParticipants || []).some(p => p.toLowerCase() === n.toLowerCase());
+  if (!taken(clean)) return clean;
+  for (let i = 2; i < 99; i++) {
+    const cand = `${clean} (${i})`;
+    if (!taken(cand)) return cand;
+  }
+  return `${clean} (${Date.now()})`;
+}
+function replaceNameInText(text, oldName, newName) {
+  const re = charNameRe(oldName);
+  const reAt = new RegExp('(?<![\\p{L}\\d_])@' + escapeRe(oldName) + '(?![\\p{L}\\d_])', 'giu');
+  return String(text || '').replace(reAt, '@' + newName).replace(re, newName);
+}
+function renameCharacterKey(st, oldName, newName) {
+  const from = String(oldName || '').trim();
+  const to = String(newName || '').trim();
+  if (!from || !to) return { ok: false, text: 'Укажите текущее имя и новый псевдоним: /alias Имя → Псевдоним' };
+  if (to.length < 2 || to.length > 60 || /[|]/.test(to) || to.startsWith('/')) {
+    return { ok: false, text: 'Псевдоним должен быть от 2 до 60 символов, без «|» и без начинающегося «/».' };
+  }
+  if (from.toLowerCase() === to.toLowerCase()) return { ok: false, text: 'Псевдоним совпадает с текущим именем.' };
+  const clash = Object.keys(cfg.createdCards || {}).find(n => n.toLowerCase() === to.toLowerCase())
+    || (st?.generalParticipants || []).find(n => n.toLowerCase() === to.toLowerCase());
+  if (clash) return { ok: false, text: `Имя «${to}» уже занято. Выберите другой псевдоним или сначала уберите дубль (/genremove).` };
+  const reassign = (map, fromKey, toKey) => {
+    if (!map || typeof map !== 'object') return;
+    const keys = Object.keys(map).filter(k => k.toLowerCase() === fromKey.toLowerCase());
+    for (const k of keys) { map[toKey] = map[k]; delete map[k]; }
+  };
+  reassign(cfg.createdCards, from, to);
+  reassign(cfg.dynamicCards, from, to);
+  reassign(cfg.charUrls, from, to);
+  reassign(characterCards, from, to);
+  const eq = a => String(a || '').trim().toLowerCase() === from.toLowerCase();
+  for (const w of Object.values(cfg.worlds || {})) {
+    for (const field of ['generalParticipants', 'generalActive', 'generalBlind', 'generalEventChars', 'scenario']) {
+      if (field === 'scenario') {
+        if (Array.isArray(w.scenario?.participants)) w.scenario.participants = w.scenario.participants.map(n => eq(n) ? to : n);
+        continue;
+      }
+      if (Array.isArray(w[field])) w[field] = w[field].map(n => eq(n) ? to : replaceNameInText(n, from, to));
+    }
+    reassign(w.charLocations, from, to);
+    reassign(w.charMessages, from, to);
+    reassign(w.charSummaries, from, to);
+    reassign(w.charProactive, from, to);
+    reassign(w.charLore, from, to);
+    reassign(w.smsLog, from, to);
+    if (eq(w.character)) w.character = to;
+    w.lastResponse = replaceNameInText(w.lastResponse, from, to);
+    w.generalScenario = replaceNameInText(w.generalScenario, from, to);
+    w.lastEvent = replaceNameInText(w.lastEvent, from, to);
+    w.summary = replaceNameInText(w.summary, from, to);
+    if (Array.isArray(w.generalMessages)) w.generalMessages = w.generalMessages.map(l => replaceNameInText(l, from, to));
+    if (Array.isArray(w.generalLocs)) w.generalLocs = w.generalLocs.map(l => replaceNameInText(l, from, to));
+    if (Array.isArray(w.messages)) w.messages = w.messages.map(l => replaceNameInText(l, from, to));
+    if (Array.isArray(w.lore)) w.lore = w.lore.map(e => ({ ...e, text: replaceNameInText(e.text, from, to), source: eq(e.source) ? to : e.source }));
+    if (w.generalRelations) reassign(w.generalRelations, from, to);
+    if (w.charStats) reassign(w.charStats, from, to);
+  }
+  if (Array.isArray(cfg.feed)) for (const item of cfg.feed) {
+    item.tag = replaceNameInText(item.tag, from, to);
+    item.text = replaceNameInText(item.text, from, to);
+  }
+  cfg.charAliases[from.toLowerCase()] = to;
+  save();
+  return { ok: true, text: `🏷 Псевдоним установлен: «${from}» → «${to}». Карточка, память, локации, участники и сообщения переименованы; старое имя тоже будет распознаваться.`, name: to };
+}
+function aliasesText() {
+  const list = Object.entries(cfg.charAliases || {});
+  return list.length
+    ? '🏷 Псевдонимы:\n' + list.slice(-25).map(([a, b]) => `• ${a} → ${b}`).join('\n')
+    : '🏷 Псевдонимов пока нет. Задайте: /alias Имя → Псевдоним ( например /alias Амина → Амина Котова).';
+}
+function parsePeopleLib(text) {
+  const out = [];
+  let entry = null, field = '';
+  for (const rawLine of String(text || '').split(/\r?\n/)) {
+    const line = rawLine.trim();
+    const head = line.match(/^###\s+(.+)$/);
+    if (head) {
+      if (entry) out.push(entry);
+      entry = { name: head[1].trim(), fields: {} };
+      field = '';
+      continue;
+    }
+    if (!entry) continue;
+    const bold = line.match(/^[-*•]?\s*\*\*([^*:]{2,40}):\*\*\s*(.*)$/);
+    const plain = !bold && line.match(/^[-*•]?\s*([А-Яа-яЁёA-Za-z][А-Яа-яЁёA-Za-z\s-]{2,30}):\s*(.*)$/);
+    const m = bold || plain;
+    if (m) {
+      field = m[1].trim();
+      entry.fields[field] = String(m[2] || '').trim();
+    } else if (field && line && !/^#/.test(line) && !/^\|/.test(line)) {
+      entry.fields[field] = [entry.fields[field], line].filter(Boolean).join(' ');
+    }
+  }
+  if (entry) out.push(entry);
+  return out;
+}
+function findLibEntry(raw) {
+  const q = String(raw || '').trim().toLowerCase().replace(/ё/g, 'е');
+  if (!q) return null;
+  return peopleLibEntries.find(e => e.name.toLowerCase().replace(/ё/g, 'е') === q)
+    || peopleLibEntries.find(e => e.name.toLowerCase().replace(/ё/g, 'е').includes(q))
+    || null;
+}
+function peopleLibListText(query = '') {
+  if (!peopleLibEntries.length) return '📚 Библиотека персонажей не загружена.';
+  const q = String(query || '').trim().toLowerCase().replace(/ё/g, 'е');
+  const matches = q
+    ? peopleLibEntries.filter(e => (e.name + ' ' + Object.values(e.fields).join(' ')).toLowerCase().replace(/ё/g, 'е').includes(q))
+    : peopleLibEntries;
+  const lines = [`📚 Библиотека «Города» (${peopleLibEntries.length} перс., найдено ${matches.length}):`];
+  for (const e of matches.slice(0, 25)) {
+    lines.push(`• ${e.name}${e.fields['Роль'] ? ' — ' + e.fields['Роль'].slice(0, 60) : ''}`);
+  }
+  if (matches.length > 25) lines.push(`… и ещё ${matches.length - 25}. Уточните запрос: /lib <имя или роль>`);
+  lines.push('', '/lib <запрос> — поиск; /libadd <Имя> — создать персонажа из библиотеки (полная карточка + параметры + кнопка).');
+  return lines.join('\n');
+}
+function peopleLibBio(entry) {
+  const f = entry.fields || {};
+  const age = String(f['Роль'] || '').match(/(\d{1,2})\s*лет/i)?.[1];
+  return [
+    `Имя: ${entry.name}`,
+    `Возраст: 18 (взрослый персонаж, не школьник${age ? `; в исходном описании «${age} лет»` : ''})`,
+    f['Роль'] ? `Роль: ${String(f['Роль']).replace(/\b10 класс\b|\b11 класс\b|\b16 лет\b|\b17 лет\b/gi, 'взрослый, 18 лет')}` : '',
+    f['Описание'] ? `Био: ${f['Описание']}` : '',
+    f['Характер'] ? `Характер: ${f['Характер']}` : '',
+    f['Обычный типаж'] || f['Секс-типаж'] ? `Типаж: ${f['Секс-типаж'] || f['Обычный типаж']}` : '',
+    f['Фетиши'] ? `Фетиши: ${f['Фетиши']}` : '',
+    f['Отношения'] ? `Отношения: ${f['Отношения']}` : '',
+    f['Встречи'] ? `Встречи: ${f['Встречи']}` : '',
+    f['Портрет'] ? `Промт изображения: ${String(f['Портрет']).replace(/^\*+|\*+$/g, '').trim().slice(0, 700)}` : '',
+  ].filter(Boolean).join('\n');
+}
+const EDIT_FIELD_LABELS = {
+  'имя': 'name', 'name': 'name',
+  'возраст': 'Возраст', 'age': 'Возраст',
+  'роль': 'Роль', 'role': 'Роль',
+  'типаж': 'Типаж', 'type': 'Типаж',
+  'внешность': 'Внешность', 'appearance': 'Внешность',
+  'био': 'Био', 'описание': 'Био', 'bio': 'Био', 'description': 'Био',
+  'характер': 'Характер', 'personality': 'Характер',
+  'фетиши': 'Фетиши', 'fetishes': 'Фетиши',
+  'стиль речи': 'Стиль речи', 'speech': 'Стиль речи',
+  'стиль общения': 'Стиль общения', 'communication': 'Стиль общения', 'style': 'Стиль общения',
+  'примеры речи': 'Примеры речи', 'пример': 'Примеры речи', 'examples': 'Примеры речи',
+  'цели': 'Цели', 'goals': 'Цели',
+  'сценарии': 'Сценарии', 'scenarios': 'Сценарии',
+  'отношения': 'Отношения', 'relations': 'Отношения',
+  'промт изображения': 'Промт изображения', 'промт': 'Промт изображения', 'imageprompt': 'Промт изображения',
+  'ремайндер': 'reminder', 'reminder': 'reminder',
+  'локация': 'location', 'location': 'location',
+};
+function createdCardView(card) {
+  const lines = [`🪪 Карточка «${card.name}» (ручное редактирование):`];
+  for (const line of String(card.description || '').split('\n')) {
+    if (/^ТАБЛИЦА ПАРАМЕТРОВ/i.test(line)) break;
+    if (line.trim()) lines.push('• ' + line.trim());
+  }
+  lines.push(`• Ремайндер: ${card.reminderMessage || '—'}`);
+  if (card.imagePrompt) lines.push(`• Промт изображения: ${String(card.imagePrompt).slice(0, 160)}`);
+  lines.push('',
+    'Изменить поле: /edit Имя | Поле: новое значение (можно несколько через «;»).',
+    'Поля: Возраст, Роль, Типаж, Внешность, Био, Характер, Фетиши, Стиль речи, Стиль общения, Примеры речи, Цели, Сценарии, Отношения, Промт изображения, Ремайндер, Локация, Имя.',
+    'Память: /charmem Имя — посмотреть, /charmem Имя | текст — дописать, /charmem Имя | clear — очистить.',
+    'Суммаризация по системе Киры: /summarize Имя. Псевдоним: /alias Имя → Псевдоним.');
+  return lines.join('\n');
+}
+function applyCardField(st, card, rawLabel, value) {
+  const key = String(rawLabel || '').trim().toLowerCase().replace(/:$/, '');
+  const mapped = EDIT_FIELD_LABELS[key];
+  if (!mapped) return `неизвестное поле «${rawLabel}»`;
+  const val = String(value || '').trim();
+  if (!val) return `пустое значение для «${rawLabel}»`;
+  if (mapped === 'name') {
+    const res = renameCharacterKey(st, card.name, val);
+    return res.ok ? `имя → ${res.name}` : res.text;
+  }
+  if (mapped === 'location') {
+    const loc = setCharLocation(st, card.name, val);
+    return loc ? `локация → ${loc}` : 'не удалось распознать локацию';
+  }
+  if (mapped === 'reminder') {
+    card.reminderMessage = val;
+    saveCreatedCard(card);
+    return 'ремайндер обновлён';
+  }
+  if (mapped === 'Промт изображения') {
+    card.imagePrompt = val;
+    card.imagePromptPrefix = val.replace(/\.$/, '') + '. ';
+    const bioIdx = String(card.description || '').indexOf('Промт изображения:');
+    if (bioIdx >= 0) {
+      card.description = String(card.description).replace(/Промт изображения:[^\n]*/, `Промт изображения: ${val}`);
+    } else {
+      card.description = [String(card.description || '').trim(), `Промт изображения: ${val}`].filter(Boolean).join('\n');
+    }
+    if (card.bio !== undefined) card.bio = String(card.bio).replace(/Промт изображения:[^\n]*/, `Промт изображения: ${val}`);
+    saveCreatedCard(card);
+    return 'промт изображения обновлён (в био и в префиксе фото)';
+  }
+  const re = new RegExp('^' + escapeRe(mapped) + ':[^\\n]*', 'im');
+  if (re.test(String(card.description || ''))) card.description = card.description.replace(re, `${mapped}: ${val}`);
+  else card.description = [String(card.description || '').trim(), `${mapped}: ${val}`].filter(Boolean).join('\n');
+  if (mapped === 'Стиль общения') {
+    const style = mapCommunicationStyle(val);
+    card.communicationStyle = style ? style.name : val;
+    if (style) {
+      card.description = card.description.replace(/Примеры речи:[^\n]*/, `Примеры речи: ${style.ex}`);
+      if (!String(card.reminderMessage || '').includes(style.ex)) {
+        card.reminderMessage = `${CREATED_REMINDER} Пример реплики: ${style.ex}`;
+      }
+    }
+  }
+  if (mapped === 'Примеры речи') {
+    const sample = String(val).split('|')[0].replace(/^[«"\s]+/, '').trim();
+    if (sample && String(card.reminderMessage || '').includes('Пример реплики:')) {
+      card.reminderMessage = card.reminderMessage.replace(/Пример реплики:[^\n]*/, `Пример реплики: «${sample}»`);
+    }
+  }
+  card.roleInstruction = card.description;
+  saveCreatedCard(card);
+  return `${mapped.toLowerCase()} обновлено`;
+}
+function editCreatedCharacter(st, arg) {
+  const parts = String(arg || '').split('|');
+  const rawName = String(parts.shift() || '').trim().replace(/^@/, '');
+  const edit = parts.join('|').trim();
+  if (!rawName) return 'Укажите персонажа: /edit Имя [| Поле: значение]';
+  const name = resolveCharName(st, rawName);
+  const card = cfg.createdCards?.[name];
+  if (!card) return `«${name}» не найден среди созданных персонажей. Список: /stats или /who. Сначала создайте: /create Имя или /libadd Имя.`;
+  if (!edit) return createdCardView(card);
+  const notes = [];
+  for (const chunk of edit.split(/\s*;\s*|\n+/).map(s => s.trim()).filter(Boolean)) {
+    const m = chunk.match(/^([^:]{2,40}):\s*([\s\S]+)$/);
+    if (!m) { notes.push(`не распознано «${chunk.slice(0, 50)}» (нужно «Поле: значение»)`); continue; }
+    notes.push(applyCardField(st, card, m[1], m[2]));
+  }
+  const current = cfg.createdCards?.[card.name] || card;
+  return `✅ Карточка «${current.name}» обновлена: ${notes.join('; ')}\n\n` + createdCardView(current);
+}
+function charMemoryView(st, name) {
+  const summaries = Array.isArray(st.charSummaries?.[name]) ? st.charSummaries[name] : [];
+  const personal = Array.isArray(st.charMessages?.[name]) ? st.charMessages[name] : [];
+  const nameRe = charNameRe(name, { stem: true });
+  const loreLines = (st.lore || []).filter(e => nameRe.test(String(e.text || ''))).slice(-5).map(e => e.text);
+  const general = (st.generalMessages || []).filter(l => nameRe.test(String(l))).slice(-8);
+  return [
+    `🧠 Память «${name}»`,
+    `Суммарии/ручные записи (${summaries.length}):`,
+    ...(summaries.length ? summaries.slice(-6).map(s => '• ' + s) : ['• пока нет']),
+    `Личный диалог (${personal.length}):`,
+    ...(personal.length ? personal.slice(-8).map(s => '• ' + String(s).slice(0, 220)) : ['• пока нет']),
+    `Упоминания в лоре (${loreLines.length}):`,
+    ...(loreLines.length ? loreLines.map(s => '• ' + String(s).slice(0, 220)) : ['• пока нет']),
+    `Реплики в общем чате (последние ${general.length}):`,
+    ...(general.length ? general.slice(-5).map(s => '• ' + String(s).slice(0, 220)) : ['• пока нет']),
+    '',
+    'Добавить: /charmem Имя | текст · Очистить: /charmem Имя | clear · Суммаризировать: /summarize Имя',
+  ].join('\n');
+}
+function charmem(st, arg) {
+  const parts = String(arg || '').split('|');
+  const rawName = String(parts.shift() || '').trim().replace(/^@/, '');
+  const edit = parts.join('|').trim();
+  if (!rawName) return 'Укажите персонажа: /charmem Имя [| текст|clear]';
+  const name = resolveCharName(st, rawName);
+  const key = cfg.createdCards?.[name]?.name || name;
+  if (!edit) return charMemoryView(st, key);
+  if (!Array.isArray(st.charSummaries)) st.charSummaries = {};
+  if (/^(clear|сброс|очистить)$/i.test(edit)) {
+    st.charSummaries[key] = [];
+    if (st.charMessages) st.charMessages[key] = [];
+    if (st.charLore) st.charLore[key] = '';
+    save();
+    return `🧠 Память «${key}» очищена (суммарии, личная история и лор персонажа).`;
+  }
+  const entry = `[Ручная запись] ${edit.slice(0, 600)}`;
+  st.charSummaries[key] = [...(st.charSummaries[key] || []), entry].slice(-8);
+  save();
+  return `🧠 В память «${key}» добавлено (записей: ${st.charSummaries[key].length}): ${entry}`;
+}
+async function summarizeCharacter(st, arg) {
+  const full = String(arg || '').trim().replace(/^@/, '');
+  const dateMatch = full.match(/\s+(\d{2}\.\d{2}\.\d{2,4})\s*$/);
+  const rawName = (dateMatch ? full.slice(0, dateMatch.index) : full).trim();
+  if (!rawName) return 'Укажите персонажа: /summarize Имя [дата]';
+  const name = resolveCharName(st, rawName);
+  const card = cfg.createdCards?.[name] || await getCharacter(name);
+  const date = dateMatch?.[1] || new Date().toLocaleDateString('ru-RU');
+  const personal = (st.charMessages?.[name] || []).slice(-40).map(String);
+  const nameRe = charNameRe(name, { stem: true });
+  const general = (st.generalMessages || []).filter(l => nameRe.test(String(l))).slice(-25).map(String);
+  const lines = [...personal, ...general];
+  if (!lines.length) return `⚠️ «${name}»: нет сообщений для суммаризации. Напишите реплику или добавьте память: /charmem ${name} | текст`;
+  const res = await kiraView(st, card, lines.slice(), date);
+  const summary = String(res.text || '').replace(/^✅ Запись в лор добавлена:\s*/i, '').trim();
+  const memKey = card.name || name;
+  if (summary && !/Не удалось создать суммаризацию/.test(summary)) {
+    if (!Array.isArray(st.charSummaries)) st.charSummaries = {};
+    st.charSummaries[memKey] = [...(st.charSummaries[memKey] || []), summary].slice(-6);
+    if (Array.isArray(st.charMessages?.[memKey]) && personal.length) st.charMessages[memKey] = st.charMessages[memKey].slice(personal.length);
+    save();
+  }
+  return `✅ Суммаризация «${memKey}» по системе Киры:\n${summary}\n\nЗапись добавлена в память персонажа (${(st.charSummaries?.[memKey] || []).length}) и в лор чата.`
+    + (personal.length ? ` Личная история очищена (сжато ${personal.length} реплик).` : '');
+}
+async function addCharacterFromUrl(st, raw) {
+  const url = String(raw || '').trim().match(/https?:\/\/\S+/)?.[0] || '';
+  if (!/^https?:\/\/\S+[?&](?:data|char)=/i.test(url)) {
+    return 'Укажите share-ссылку ai-character-chat: /addchar https://perchance.org/ai-character-chat?data=Имя~...gz';
+  }
+  let card;
+  try { card = await fetchCardFromShareUrl(url); }
+  catch (e) { return `⚠️ Не удалось загрузить карточку по ссылке: ${e.message || e}`; }
+  const orig = card.name || 'Новый персонаж';
+  const key = uniqueCharKey(st, orig);
+  card.name = key;
+  card.originalName = orig;
+  card.shareUrl = url;
+  if (key !== orig && !cfg.createdCards?.[orig]) cfg.charAliases[orig.toLowerCase()] = key;
+  cfg.charUrls[key] = url;
+  st.mode = 'general';
+  createFromBackground(st, key);
+  saveCreatedCard(card);
+  charLocation(st, key, st.place);
+  initCharStats(st, key);
+  ensureAcquaintance(st, 'Игрок', key);
+  generalNormalize(st);
+  save();
+  const desc = String(card.description || '').replace(/\s+/g, ' ').trim();
+  return [
+    `✅ Персонаж по ссылке добавлен: ${key}${key !== orig ? ` (псевдоним для «${orig}»; /alias ${key} → новое имя)` : ''}`,
+    `Описание: ${desc.slice(0, 260)}${desc.length > 260 ? '…' : ''}`,
+    card.reminderMessage ? `Ремайндер: ${String(card.reminderMessage).slice(0, 180)}` : '',
+    `Локация: ${charLocation(st, key)} (рядом с игроком). Кнопка «💬 ${key}» или /gensay ${key} — дать ход; /char ${key} — личный чат; /edit ${key} — редактировать; /charmem ${key} — память; /summarize ${key} — суммаризация.`,
+    '', generalRosterText(st),
+  ].filter(Boolean).join('\n');
 }
 function backgroundListText() {
   const list = backgroundCast.characters || [];
@@ -344,6 +708,7 @@ function generalRosterText(st) {
     'Команды: /genadd Имя — добавить, /genremove Имя — убрать, /genactive Имя / /genpassive Имя — сменить роль, /new — очистить историю, /char Имя — личный чат.',
     'Локации и связь: /move Имя → Локация (или /move Игрок → Локация) — переместить; /locs — кто где; /sms Имя <текст> — личное сообщение тому, кто не рядом (другие его не видят).',
     'Статусы: /genblind Имя — не видит реплик игрока, /gensee Имя — вернуть видимость, /genstatus Имя — цикл 🗣→👀→🙈.',
+    'Персонажи: /lib [поиск] и /libadd Имя — библиотека «Города» (184 перса); /addchar <share-ссылка> — добавить по ссылке; /edit Имя | Поле: значение — ручная правка карточки; /charmem Имя [| текст|clear] — память; /summarize Имя — суммария по системе Киры; /alias Имя → Псевдоним (/aliases) — различать одинаковые имена.',
     'Встречи: постоянные персонажи и сюжеты из /encounters живут в сюжете сами и могут встретить любых участников (не обязательно игрока). /encounter [Имя] [кому] — вызвать встречу, /encounters — список.',
   ].join('\n');
 }
@@ -825,8 +1190,8 @@ function canonLocation(raw) {
     || String(raw).trim();
 }
 function resolveCharName(st, raw) {
-  const q = String(raw || '').trim().toLowerCase();
-  if (!q) return '';
+  const rawQ = String(raw || '').trim().toLowerCase();
+  if (!rawQ) return '';
   const all = [
     ...(st?.generalParticipants || []),
     ...(st?.scenario?.participants || []),
@@ -836,8 +1201,11 @@ function resolveCharName(st, raw) {
     ...(world.people || []).map(p => typeof p === 'string' ? p : p?.name),
     'Кира', 'София', 'Игрок',
   ];
-  return all.find(n => String(n || '').toLowerCase() === q)
-    || all.find(n => String(n || '').toLowerCase().includes(q))
+  const exact = all.find(n => String(n || '').toLowerCase() === rawQ);
+  if (exact) return exact;
+  const alias = canonicalAlias(raw);
+  if (alias) return alias;
+  return all.find(n => String(n || '').toLowerCase().includes(rawQ))
     || String(raw).trim();
 }
 function charLocationOf(st, name) {
@@ -1987,7 +2355,7 @@ async function kiraView(st, card, history, dateLabel) {
     'Формат ответа: [дата] Краткое описание. #хештег1 #хештег2',
     '', `Дата: ${dateLabel}`, `Переписка:\n${text}`,
   ].join('\n');
-  const gen = await generateAi({ instruction, stopSequences: ['\n\n'], label: 'Кира · /view суммаризация' });
+  const gen = await generateAi({ instruction, stopSequences: ['\n\n'], label: `${card.name} · /view суммаризация` });
   const summary = gen.text || `[${dateLabel}] Не удалось создать суммаризацию. #ошибка`;
   // Как в customCode Киры: запись добавляется в постоянное системное сообщение [[Lore]],
   // видимое AI всем персонажам этого чата, а старые сообщения очищаются.
@@ -2474,6 +2842,7 @@ async function buildGeneralResponse(st, userText, job) {
     const speakerDesc = `NOTE: In case it's useful here's a description of the **${speaker.name}** character: ` +
       cleanCardText(trimRoleInstruction(speaker.description || speaker.roleInstruction), speaker.name);
     const msgs = [
+      ...(st.charSummaries?.[speaker.name] || []).map(s => `[[Summary (earlier events, ignore the writing style)]]: ${s}`),
       ...promptHistoryLines(history),
       ...((isProactive || isBlind || noPlayerLine) ? [] : [`[[Игрок]]: ${shownUser}`]),
     ];
@@ -2768,9 +3137,10 @@ function parseCreatedCharacterText(raw, fallbackName = '') {
 }
 async function generateCreatedCharacter(st, argText) {
   const raw = String(argText || '').trim();
-  const split = raw.match(/^([^|:]+)(?:[|:]\s*([\s\S]+))?$/);
-  const askedName = String(split?.[1] || raw || '').trim().replace(/^@/, '');
-  const extraBio = String(split?.[2] || '').trim();
+  const nameHeader = raw.match(/^Имя:\s*([^\n|]+)/i);
+  const split = nameHeader ? null : raw.match(/^([^|:]+)(?:[|:]\s*([\s\S]+))?$/);
+  const askedName = String(nameHeader ? nameHeader[1] : (split?.[1] || raw || '')).trim().replace(/^@/, '');
+  const extraBio = String(nameHeader ? raw : (split?.[2] || '')).trim();
   let entry = findBackground(askedName);
   if (!entry && askedName) {
     const words = askedName.toLowerCase().split(/\s+/);
@@ -2815,7 +3185,9 @@ async function generateCreatedCharacter(st, argText) {
   ].filter(Boolean).join('\n');
   const gen = await generateAi({ instruction, stopSequences: ['\n\n---'], label: '🎭 Создание персонажа' });
   const { fields, stats } = parseCreatedCharacterText(gen.text, name);
-  const cardName = entry?.name || name;
+  const origName = entry?.name || name;
+  const cardName = uniqueCharKey(st, origName);
+  if (cardName !== origName && !cfg.createdCards?.[origName]) cfg.charAliases[origName.toLowerCase()] = cardName;
   const order = ['возраст', 'роль', 'типаж', 'внешность', 'био', 'характер', 'фетиши', 'стиль речи', 'примеры речи', 'цели', 'сценарии', 'отношения'];
   const style = mapCommunicationStyle(fields['стиль общения'] || fields['типаж'] || fields['характер'] || fields['стиль речи']);
   const imagePrompt = String(fields['промт изображения'] || fields['изображение'] || '').trim();
@@ -3477,6 +3849,42 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
           info = resp.info;
           photo = resp.photo;
         }
+      } else if (['/lib', '/библиотека', '/peoplelib', '/персы'].includes(cmd)) {
+        st.lastResponse = peopleLibListText(arg);
+        replyTag = '📚 Библиотека персов';
+      } else if (['/libadd', '/добавитьизбиблиотеки', '/libcreate'].includes(cmd)) {
+        const entry = findLibEntry(arg);
+        if (!entry) {
+          st.lastResponse = `Персонаж «${arg.trim() || '—'}» не найден в библиотеке. Найдите по запросу: /lib <имя или роль>`;
+        } else {
+          const gen = await generateCreatedCharacter(st, peopleLibBio(entry));
+          st.lastResponse = `📚 Из библиотеки: ${entry.name}\n\n${gen.text}`;
+          info = gen.info;
+          replyTag = `🎭 ${gen.card.name}`;
+        }
+      } else if (['/addchar', '/добавитьперса', '/importchar', '/персссылка'].includes(cmd)) {
+        st.lastResponse = await addCharacterFromUrl(st, arg);
+        replyTag = '🎭 Персонаж по ссылке';
+      } else if (['/edit', '/charcard', '/редактировать', '/карточка'].includes(cmd)) {
+        st.lastResponse = editCreatedCharacter(st, arg);
+        replyTag = '🪪 Карточка';
+      } else if (['/charmem', '/memchar', '/памятьперса', '/память'].includes(cmd)) {
+        st.lastResponse = charmem(st, arg);
+        replyTag = '🧠 Память перса';
+      } else if (['/summarize', '/summarychar', '/саммари', '/суммари', '/вью'].includes(cmd)) {
+        st.lastResponse = await summarizeCharacter(st, arg);
+        replyTag = '📝 Суммария';
+      } else if (['/alias', '/псевдоним', '/nick', '/nickname'].includes(cmd)) {
+        const m = String(arg || '').trim().match(/^(.+?)\s*(?:→|->|=>|=|\s+на\s+)\s*(.+)$/i);
+        const parts = !m ? String(arg || '').trim().split(/\s+/) : null;
+        const from = m ? m[1].trim() : parts?.[0];
+        const to = m ? m[2].trim() : parts?.slice(1).join(' ');
+        const res = renameCharacterKey(st, from, to);
+        st.lastResponse = res.text + (res.ok ? '\n\n' + generalRosterText(st) : '');
+        replyTag = '🏷 Псевдоним';
+      } else if (cmd === '/aliases') {
+        st.lastResponse = aliasesText();
+        replyTag = '🏷 Псевдонимы';
       } else if (GENERAL_CMDS.has(cmd)) {
         st.lastResponse = generalApplyCommand(st, cmd, arg);
         replyTag = 'Общий чат · участники';
@@ -3703,7 +4111,7 @@ async function testMessage(text) {
   const cmd = normalizeCommand(text);
   const arg = commandArg(text);
   if (mode === 'scenario') return testScenarioMessage(text, cmd, arg, chatId);
-  const GENERAL_AI_CMDS = /^\/(genstep|gensim|genevent|gennext|событие|продвинуть|симуляция|genblindreply|create|gencreate|создать|персонаж|gensay|genreply|ответитьза|заперса|отимени)\b/i;
+  const GENERAL_AI_CMDS = /^\/(genstep|gensim|genevent|gennext|событие|продвинуть|симуляция|genblindreply|create|gencreate|создать|персонаж|gensay|genreply|ответитьза|заперса|отимени|edit|charcard|редактировать|карточка|charmem|memchar|памятьперса|память|summarize|summarychar|саммари|суммари|вью|alias|псевдоним|nick|nickname|aliases|lib|библиотека|peoplelib|персы|libadd|добавитьизбиблиотеки|libcreate|addchar|добавитьперса|importchar|персссылка)\b/i;
   if (GENERAL_CMDS.has(cmd) && !GENERAL_AI_CMDS.test(text.trim())
     && !(['/genscenario', '/genscen', '/общийсценарий', '/задача'].includes(cmd) && /^auto\b/i.test(arg.trim()))) {
     const st = getWorld(chatId);
@@ -3907,6 +4315,11 @@ async function init() {
     styleBook = await (await fetch('src/world/style-book.json')).json();
   } catch (e) {
     console.warn('style-book.json load failed', e);
+  }
+  try {
+    peopleLibEntries = parsePeopleLib(await (await fetch('src/world/people-lib.txt')).text());
+  } catch (e) {
+    console.warn('people-lib.txt load failed', e);
   }
   try {
     behaviorPrompt = await (await fetch('src/world/behavior-prompt.md')).text();

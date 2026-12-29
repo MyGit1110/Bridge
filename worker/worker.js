@@ -149,6 +149,7 @@ const HELP_TEXT = [
   '📜 /genscenario [текст|auto|clear] — сценарий/задача общего чата перед началом',
   '⚡ /genstep [направление] — генератор событий: продвинуть сценарий на шаг; /genauto on|off [мин] — авто-симуляция',
   '💬 /gensay Имя [текст] — дать конкретному персонажу (в т.ч. созданному через /create) ответить сейчас; кнопка «💬 Имя»',
+  '🧰 Персонажи: /lib [поиск] и /libadd Имя — библиотека «Города»; /addchar <share-ссылка> — добавить по ссылке; /edit Имя | Поле: значение — ручная правка карточки; /charmem Имя [| текст|clear] — посмотреть/изменить память; /summarize Имя — суммария по системе Киры; /alias Имя → Псевдоним (/aliases) — псевдоним при одинаковых именах',
   '📍 Локации и связь: /move Имя → Локация — переместить, /locs — кто где, /sms Имя <текст> — личное сообщение тому, кто не рядом (другие не видят)',
   '✨ /encounter [Имя] [кому] — встреча с персонажем или сюжетом из /encounters (Тарквин, Морвенна, Элария, Dungeon Master, The Sex Game sweat, Sophia, Neptune, Succubus Curse RPG, The ferma, Morana); /encounters — список. Они появляются в любом сюжете сами, не обязательно игроку.',
   '🏆 /points [Имя ±N|reset] — очки доминации (100 = полный контроль сюжета, «игрушка на поводке»); /relations [Имя] — таблица симпатии 0–100 и статусов 0–7',
@@ -171,6 +172,13 @@ const COMMAND_SECTION = {
   '/genscenario': 'char', '/genscen': 'char', '/общийсценарий': 'char', '/задача': 'char',
   '/genstep': 'char', '/gensim': 'char', '/genevent': 'char', '/gennext': 'char', '/событие': 'char', '/продвинуть': 'char', '/симуляция': 'char', '/genblindreply': 'char',
   '/gensay': 'char', '/genreply': 'char', '/ответитьза': 'char', '/заперса': 'char', '/отимени': 'char',
+  '/edit': 'char', '/charcard': 'char', '/редактировать': 'char', '/карточка': 'char',
+  '/charmem': 'char', '/memchar': 'char', '/памятьперса': 'char', '/память': 'char',
+  '/summarize': 'char', '/summarychar': 'char', '/саммари': 'char', '/суммари': 'char', '/вью': 'char',
+  '/alias': 'char', '/псевдоним': 'char', '/nick': 'char', '/nickname': 'char', '/aliases': 'char',
+  '/lib': 'char', '/библиотека': 'char', '/peoplelib': 'char', '/персы': 'char',
+  '/libadd': 'char', '/добавитьизбиблиотеки': 'char', '/libcreate': 'char',
+  '/addchar': 'char', '/добавитьперса': 'char', '/importchar': 'char', '/персссылка': 'char',
   '/genauto': 'char', '/автособытия': 'char',
   '/encounter': 'char', '/enc': 'char', '/встреча': 'char', '/генвстреча': 'char', '/encounters': 'char', '/встречи': 'char',
   '/points': 'char', '/баллы': 'char', '/очки': 'char', '/relations': 'char', '/симпатия': 'char', '/matrix': 'char', '/матрица': 'char',
@@ -216,7 +224,10 @@ const CHARACTERS = {
   'morana': 'Morana',
 };
 const IMAGE_COMMANDS = new Set(['/image', '/photo', '/img', '/фото', '/картинка']);
-const CHAR_CONTROL_COMMANDS_EXTRA = new Set(['/prompt', '/view', '/initiative', '/resetproactive', '/proactiveinfo', '/new', '/newchat', '/reset', '/lore', '/refreshchar', '/reloadchar', '/loadchar']);
+const CHAR_CONTROL_COMMANDS_EXTRA = new Set(['/prompt', '/view', '/initiative', '/resetproactive', '/proactiveinfo', '/new', '/newchat', '/reset', '/lore', '/refreshchar', '/reloadchar', '/loadchar',
+  '/edit', '/charcard', '/редактировать', '/карточка', '/charmem', '/memchar', '/памятьперса', '/память',
+  '/summarize', '/summarychar', '/саммари', '/суммари', '/вью', '/alias', '/псевдоним', '/nick', '/nickname', '/aliases',
+  '/lib', '/библиотека', '/peoplelib', '/персы', '/libadd', '/добавитьизбиблиотеки', '/libcreate', '/addchar', '/добавитьперса', '/importchar', '/персссылка']);
 const SCENARIO_CMD_SET = new Set(['/scenario', '/сценарий', '/scene', '/scenadd', '/scenstart', '/scenrun', '/scenreply', '/scenmulti', '/scenreset']);
 const MINI_LOCATIONS = ['Общежитие','Кампус','Университет','Библиотека','Школа','Бар','Кафе','Кино','Музей','Клуб','Рынок','Парк','Набережная','Пляж','Вокзал','Больница','Отель','Улица','Дом','Двор','Дача','Подвал','Крыша дома','Стадион','Ресторан','Магазин','Офис','Храм','Торговый центр','Актовый зал'];
 const MINI_PEOPLE = ['Катя Римова','Амина Котова','Алина Соколова','Софья Громова','Артём Власов','Максим Орлов','Егор Лебедев','Полина Крылова','Дарья Миронова','Илья Морозов','Марина Волкова','Ксения Павлова','Кира','София'];
@@ -260,6 +271,10 @@ const GENERAL_ROSTER_CMDS = new Set([
   '/sms', '/смс', '/сообщение',
   '/move', '/переместить', '/локация', '/gochar',
   '/locs', '/локации', '/кто где', '/ктогде', '/wherechar',
+  '/edit', '/charcard', '/редактировать', '/карточка', '/charmem', '/memchar', '/памятьперса', '/память',
+  '/summarize', '/summarychar', '/саммари', '/суммари', '/вью', '/alias', '/псевдоним', '/nick', '/nickname', '/aliases',
+  '/lib', '/библиотека', '/peoplelib', '/персы', '/libadd', '/добавитьизбиблиотеки', '/libcreate',
+  '/addchar', '/добавитьперса', '/importchar', '/персссылка',
 ]);
 function generalActiveNames(st) {
   const names = Array.isArray(st?.generalParticipants) && st.generalParticipants.length ? st.generalParticipants : ['Кира', 'София'];
@@ -623,7 +638,7 @@ function respondLocally(commandText, st) {
             ? { text: '📍 Перемещение персонажей и игрока (/move Имя → Локация) работает в открытой вкладке моста.', section: 'char' }
           : ['/sms', '/смс', '/сообщение'].includes(cmd)
             ? { text: '📱 Личные СМС тому, кто не рядом (/sms Имя <текст>), работают в открытой вкладке моста.', section: 'char' }
-          : { text: `👥 <b>Общий чат</b>\n${generalRosterLine(st)}\nНапишите свободно — ответит активный по очереди, или @Имя, чтобы обратиться лично. /genadd Имя — добавить, /genremove Имя — убрать, /genactive / /genpassive / /genblind / /gensee / /genstatus — статусы (🙈 видит только сценарий). /genscenario — сценарий, /genstep — следующее событие, /gensay Имя — дать ход персонажу, /genauto on|off — авто-симуляция, /move Имя → Локация, /locs — кто где, /sms Имя <текст> — личное сообщение не рядом, /encounter — встречи (/encounters — список), /background — фоновые, /create Имя — создать персонажа.`, section: 'char', isHtml: true };
+          : { text: `👥 <b>Общий чат</b>\n${generalRosterLine(st)}\nНапишите свободно — ответит активный по очереди, или @Имя, чтобы обратиться лично. /genadd Имя — добавить, /genremove Имя — убрать, /genactive / /genpassive / /genblind / /gensee / /genstatus — статусы (🙈 видит только сценарий). /genscenario — сценарий, /genstep — следующее событие, /gensay Имя — дать ход персонажу, /genauto on|off — авто-симуляция, /move Имя → Локация, /locs — кто где, /sms Имя <текст> — личное сообщение не рядом, /encounter — встречи (/encounters — список), /background — фоновые, /create Имя — создать персонажа, /lib [поиск] и /libadd Имя — библиотека, /addchar <share-ссылка> — добавить по ссылке, /edit Имя | Поле: значение — ручная правка, /charmem Имя — память, /summarize Имя — суммария, /alias Имя → Псевдоним.`, section: 'char', isHtml: true };
     }
     const who = pick(generalActiveNames(st));
     const line = who === 'Кира'
