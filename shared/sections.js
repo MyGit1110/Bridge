@@ -127,8 +127,9 @@ export const SECTIONS = {
   scenario: {
     title: '🎬 Сценарий',
     quick: [
+      { label: '⏭ Далее', cmd: '/scennext' },
       { label: '💬 Ответ', cmd: '/scenreply' },
-      { label: '🎬 Запустить сценарий', cmd: '/scenrun' },
+      { label: '🎬 Только сцена', cmd: '/scenrun' },
       { label: '🎭 Все ответят', cmd: '/scenmulti' },
       { label: '👥 Участники', cmd: '/scenario participants' },
       { label: '🏙️ К Городу', cmd: '/city' },
@@ -154,15 +155,18 @@ export const HELP_TEXT = [
   '🙈 /genblind Имя — не видит игрока (только сценарий), /gensee Имя — вернуть, /genstatus Имя — цикл 🗣→👀→🙈',
   '🎭 /background [Имя] — фоновый состав; /create Имя [| био] — сгенерировать персонажа из био с таблицей параметров, типажем и фетишами и добавить в общий чат',
   '📜 /genscenario [текст|auto|clear] — сценарий/задача для общего чата перед началом',
+  '🎲 /games [название|код|clear] — лор игр и фетишей Кривограда: выбрать игру/фетиш для сценария (/игры, /фетиши)',
   '⚡ /genstep [направление] — генератор событий: продвинуть сценарий на шаг; /genauto on|off [мин] — авто-симуляция',
   '🫂 /side Имя1, Имя2 [| тема] — отдельный мини-диалог для части участников; /sidesay Имя, /sidejoin, /sideleave, /sideend — управление им',
   '💬 /gensay Имя [текст] — дать конкретному персонажу (в т.ч. созданному через /create) ответить сейчас; кнопка «💬 Имя»',
+  '⚙️ /param Имя | похоть=8 | карма=3 | симпатия=50 | краш=9 | статус=6 | кому=Игрок — редактировать параметры персонажа и отношения',
   '🧰 Персонажи: /lib [поиск] и /libadd Имя — библиотека «Города»; /addchar <share-ссылка> — добавить по ссылке; /edit Имя | Поле: значение — ручная правка карточки; /charmem Имя [| текст|clear] — посмотреть/изменить память; /summarize Имя — суммария по системе Киры; /alias Имя → Псевдоним (/aliases) — псевдоним при одинаковых именах',
   '📍 Локации и связь: /move Имя → Локация — переместить, /locs — кто где, /sms Имя <текст> — личное сообщение тому, кто не рядом (другие не видят)',
   '✨ /encounter [Имя] [кому] — встреча с постоянным персонажем или сюжетом из /encounters; они появляются в любом сюжете сами, не обязательно игроку.',
   '🏆 /points [Имя ±N|reset] — очки доминации (100 = полный контроль сюжета); /relations [Имя] — симпатия 0–100 и статусы 0–7',
   '📊 /stats [Имя] — таблица характеристик персонажей (настроение, похоть, раскрепощённость, карма, похуй, желание, очки)',
-  '🎬 /scenario [текст|auto] — отдельный сценарный режим: сценарий → участники → ответ / запуск / все ответят',
+  '🎬 /scenario [текст|auto] — отдельный сценарный режим в два шага: 1) «Видно всем» → 2) «Правила сценария» (/scenrules) → участники → ответ / запуск / все ответят',
+  '⏭ /scennext [направление] — сцена делает один ход и отвечает следующий активный участник; /scenrun — только сцена; /scenmulti — каждый активный по очереди; /scenstatus Имя — активный чат; /scensummary — сводка «что происходит вокруг»; /scenadd <любое имя> — добавить участника',
   '🔄 /menu — главное меню',
   '',
   'Просто напишите свободный текст — Город ответит по ходу истории.',
@@ -180,12 +184,14 @@ const COMMAND_SECTION = {
   '/create': 'char', '/gencreate': 'char', '/создать': 'char', '/персонаж': 'char',
   '/background': 'char', '/bg': 'char', '/фон': 'char', '/cast': 'char',
   '/genscenario': 'char', '/genscen': 'char', '/общийсценарий': 'char', '/задача': 'char',
+  '/games': 'char', '/игры': 'char', '/game': 'char', '/фетиши': 'char', '/fetish': 'char',
   '/genstep': 'char', '/gensim': 'char', '/genevent': 'char', '/gennext': 'char', '/событие': 'char', '/продвинуть': 'char', '/симуляция': 'char', '/genblindreply': 'char',
   '/side': 'char', '/mini': 'char', '/sidechat': 'char', '/мини': 'char', '/минидиалог': 'char', '/отдельныйдиалог': 'char',
   '/sidejoin': 'char', '/sideleave': 'char', '/sidesay': 'char', '/sidestatus': 'char',
   '/sideend': 'char', '/endside': 'char', '/exitmini': 'char', '/выйтиизмини': 'char',
   '/gensay': 'char', '/genreply': 'char', '/ответитьза': 'char', '/заперса': 'char', '/отимени': 'char',
   '/edit': 'char', '/charcard': 'char', '/редактировать': 'char', '/карточка': 'char',
+  '/param': 'char', '/params': 'char', '/параметры': 'char', '/стат': 'char', '/statsedit': 'char',
   '/charmem': 'char', '/memchar': 'char', '/памятьперса': 'char', '/память': 'char',
   '/summarize': 'char', '/summarychar': 'char', '/саммари': 'char', '/суммари': 'char', '/вью': 'char',
   '/alias': 'char', '/псевдоним': 'char', '/nick': 'char', '/nickname': 'char', '/aliases': 'char',
@@ -200,6 +206,11 @@ const COMMAND_SECTION = {
   '/scenario': 'scenario', '/сценарий': 'scenario', '/scene': 'scenario',
   '/scenadd': 'scenario', '/scenstart': 'scenario', '/scenrun': 'scenario',
   '/scenreply': 'scenario', '/scenmulti': 'scenario', '/scenreset': 'scenario',
+  '/scenrules': 'scenario', '/правиласценария': 'scenario',
+  '/scennext': 'scenario', '/далее': 'scenario', '/next': 'scenario',
+  '/scenstatus': 'scenario', '/scenactive': 'scenario', '/scenpassive': 'scenario',
+  '/scensummary': 'scenario', '/scensum': 'scenario', '/сводка': 'scenario',
+  '/scenpage': 'scenario', '/scennextpage': 'scenario', '/scenprevpage': 'scenario',
   '/start': 'main', '/help': 'main', '/menu': 'main', '/section': 'main', '/cancel': 'main',
   '/map': 'map', '/go': 'map', '/where': 'map', '/here': 'map', '/open': 'map', '/close': 'map', '/loc': 'map',
   '/people': 'people', '/newchar': 'people', '/newchar2': 'people', '/info': 'people', '/catalog': 'catalog',
@@ -286,6 +297,13 @@ export function deriveButtons({ section = 'main', text = '', state = {}, extraBu
     const stage = state.stage || 'scenario';
     const participants = Array.isArray(state.participants) ? state.participants : [];
     const candidates = Array.isArray(state.candidates) ? state.candidates : [];
+    const sc = state.scenario || {};
+    const active = Array.isArray(sc.active) ? sc.active : (Array.isArray(state.active) ? state.active : participants);
+    const inactive = Array.isArray(sc.inactive) ? sc.inactive : participants.filter(n => !active.some(a => a.toLowerCase() === n.toLowerCase()));
+    const page = Number(sc.page ?? state.page ?? 0);
+    const perPage = 5;
+    const totalPages = Math.max(1, Math.ceil(candidates.length / perPage));
+    const shown = candidates.slice(page * perPage, page * perPage + perPage);
     const buttons = [];
     if (stage === 'scenario') {
       buttons.push(
@@ -295,29 +313,45 @@ export function deriveButtons({ section = 'main', text = '', state = {}, extraBu
         { label: '🔄 Меню', cmd: '/menu' },
       );
     } else if (stage === 'participants') {
-      for (const name of candidates.slice(0, 6)) {
+      for (const name of shown) {
         buttons.push({ label: (participants.includes(name) ? '✅ ' : '➕ ') + name, cmd: '/scenadd ' + name });
+      }
+      if (totalPages > 1) {
+        buttons.push({ label: '⬅️ Назад', cmd: '/scenprevpage' });
+        buttons.push({ label: '➡️ Ещё', cmd: '/scennextpage' });
       }
       buttons.push(
         { label: '✅ Начать сценарий', cmd: '/scenstart' },
+        { label: '📜 Правила', cmd: '/scenrules' },
         { label: '✏️ Сменить сценарий', cmd: '/scenario' },
         { label: '🏙️ К Городу', cmd: '/city' },
         { label: '🔄 Меню', cmd: '/menu' },
       );
+    } else if (stage === 'rules') {
+      buttons.push(
+        { label: '📜 Придумать правила', cmd: '/scenrules auto' },
+        { label: '➡️ Без правил', cmd: '/scenrules skip' },
+        { label: '✏️ Сменить сценарий', cmd: '/scenario' },
+        { label: '🔄 Меню', cmd: '/menu' },
+      );
     } else {
+      const toggleName = active.length > 1 ? active[active.length - 1] : (inactive[0] || '');
       buttons.push(
         ...(extraButtons || []).slice(0, 2),
+        { label: '⏭ Далее', cmd: '/scennext' },
         { label: '💬 Ответ', cmd: '/scenreply' },
-        { label: '🎬 Запустить сценарий', cmd: '/scenrun' },
         { label: '🎭 Все ответят', cmd: '/scenmulti' },
+        { label: '🎬 Только сцена', cmd: '/scenrun' },
+        ...(toggleName ? [{ label: (active.some(n => n.toLowerCase() === toggleName.toLowerCase()) ? '🗣 ' : '👀 ') + toggleName, cmd: '/scenstatus ' + toggleName }] : []),
         { label: '👥 Участники', cmd: '/scenario participants' },
+        { label: '📌 Активный чат', cmd: '/scenstatus' },
+        { label: '🌫 Сводка', cmd: '/scensummary' },
         { label: '✏️ Сменить сценарий', cmd: '/scenario' },
-        { label: '🆕 С начала', cmd: '/new' },
         { label: '🏙️ К Городу', cmd: '/city' },
         { label: '🔄 Меню', cmd: '/menu' },
       );
     }
-    return dedupeButtons(buttons).slice(0, 10);
+    return dedupeButtons(buttons).slice(0, 12);
   }
   if (mode === 'general') {
     const participants = Array.isArray(state.generalParticipants) ? state.generalParticipants : [];

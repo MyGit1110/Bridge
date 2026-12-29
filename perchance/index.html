@@ -18,7 +18,7 @@
   .grid { display:grid; grid-template-columns:1.35fr 1fr; gap:12px; align-items:start; }
   .grid > * { min-width:0; }
   label { display:block; font-size:12px; color:#9aa6cc; margin-bottom:4px; }
-  input[type=text], input[type=password], textarea {
+  input[type=text], input[type=password], input[type=number], textarea {
     width:100%; background:#0e1220; color:#e8eaf0; border:1px solid #354063;
     border-radius:9px; padding:8px 10px; font:inherit; outline:none;
   }
@@ -71,6 +71,14 @@
   .charFields .wide { grid-column:1 / -1; }
   .bgItem { display:inline-flex; align-items:center; gap:6px; }
   .bgItem button { padding:3px 7px; font-size:11px; }
+  .paramField { display:flex; align-items:center; justify-content:space-between; gap:8px; background:#1b2438; border:1px solid #2d3a58; border-radius:8px; padding:6px 9px; min-width:0; }
+  .paramField label { margin:0; font-size:12px; }
+  .paramField input[type=number] { width:70px; text-align:center; min-height:30px; padding:5px 6px; }
+  .paramField small { font-size:10.5px; color:#9aa6cc; }
+  .relRows { display:flex; flex-direction:column; gap:6px; max-height:240px; overflow-y:auto; }
+  .relRow { display:flex; flex-wrap:wrap; align-items:center; gap:6px; background:#1b2438; border:1px solid #2d3a58; border-radius:8px; padding:6px 9px; font-size:12px; min-width:0; }
+  .relRow input[type=number] { width:58px; text-align:center; min-height:28px; padding:4px 5px; }
+  .relRow .relName { flex:1 1 120px; min-width:0; font-weight:500; word-break:break-word; }
   @media (max-width:820px) { .grid { grid-template-columns:1fr; } .feed { height:340px; } }
 </style>
 
@@ -131,6 +139,13 @@
         <button id="testSendBtn">Отправить</button>
       </div>
       <div class="hint">Локальный тест не отправляет ничего в Telegram — он проверяет ответ Города и подбор кнопок.</div>
+      <div class="testbar" style="margin-top:0.5rem;">
+        <input id="scenCharInput" type="text" placeholder="🎬 Сценарий: добавить ЛЮБОЕ имя участника…">
+        <button id="scenAddCharBtn">➕ В сценарий</button>
+        <button id="scenNextBtn" class="ghost">⏭ Далее</button>
+        <button id="scenStatusBtn" class="ghost">📌 Активный чат</button>
+        <button id="scenSummaryBtn" class="ghost">🌫 Сводка</button>
+      </div>
     </div>
 
     <div>
@@ -170,7 +185,7 @@
           <code>/enddialog</code> <code>/event</code> <code>/time</code> <code>/story</code> <code>/mem</code>
           <code>/savemem</code> <code>/summary</code> <code>/lore</code> <code>/menu</code>
           <br><code>/image &lt;описание&gt;</code> <code>/photo</code> <code>/del</code> <code>/new</code> <code>/lore</code> <code>/refreshchar</code> <code>/loadchar</code> <code>/view</code> <code>/initiative</code> <code>/proactiveinfo</code>
-          <br><code>/scenario [текст|auto]</code> <code>/scenadd</code> <code>/scenstart</code> <code>/scenrun</code> <code>/scenreply</code> <code>/scenmulti</code> <code>/scenreset</code>
+          <br><code>/scenario [текст|auto]</code> <code>/scenrules [текст|auto|clear]</code> <code>/scenadd &lt;любое имя&gt;</code> <code>/scenstart</code> <code>/scennext</code> <code>/scenrun</code> <code>/scenreply</code> <code>/scenmulti</code> <code>/scenstatus Имя</code> <code>/scensummary</code> <code>/scenreset</code>
           <br><code>/points Имя ±N | reset</code> <code>/relations Имя</code> <code>/stats Имя</code> <code>/encounters</code> <code>/encounter Имя кому</code> <code>/genstep</code>
           <br><code>/story &lt;направление&gt;</code> <code>/side Имя1, Имя2 | тема</code> <code>/sidesay Имя текст</code> <code>/sidejoin Имя</code> <code>/sideleave Имя</code> <code>/sideend</code>
         </div>
@@ -212,6 +227,25 @@
     <div id="libListEl" class="chips" style="max-height:240px; overflow-y:auto; margin-top:10px;"></div>
     <div class="hint">Кнопка «➕ В чат» создаёт персонажа по библиотечной карточке (как <code>/newchar</code> в базовом генераторе) и добавляет его в общий чат с кнопкой ответа.</div>
   </div>
+
+  <div class="card" id="paramsPanelCtn">
+    <h2>⚙️ Параметры персонажей: похоть, симпатия, краш и остальные</h2>
+    <div class="row">
+      <div style="flex:0 1 280px;"><label for="paramCharSelect">Персонаж</label><select id="paramCharSelect"></select></div>
+      <button id="paramReloadBtn" class="ghost">🔄 Перечитать</button>
+      <button id="paramSaveBtn">💾 Сохранить параметры</button>
+    </div>
+    <div id="paramFieldsEl" class="charFields" style="margin-top:10px;"></div>
+    <div style="margin-top:12px;">
+      <h3 style="font-size:13px; margin:0 0 8px;">💞 Отношения: симпатия / статус / краш (у каждого свой)</h3>
+      <div id="paramRelListEl" class="relRows"></div>
+      <div class="row" style="margin-top:8px;">
+        <div style="flex:1 1 220px;"><input id="paramRelAddInput" type="text" placeholder="Добавить знакомого: Имя"></div>
+        <button id="paramRelAddBtn" class="ghost">➕ Добавить знакомого</button>
+      </div>
+    </div>
+    <div class="hint">Изменения сразу влияют на <code>&lt;ПАРАМЕТРЫ ПЕРСОНАЖА&gt;</code> в промте и на пересчёт после реплик. Так же доступно командой <code>/param Имя | похоть=8 | ...</code>.</div>
+  </div>
 </div>
 
 <div id="promptModalEl" class="modal" hidden>
@@ -223,4 +257,4 @@
   </div>
 </div>
 
-<script type="module" src="src/bridge/bridge.js?v=create26"></script>
+<script type="module" src="src/bridge/bridge.js?v=twostep2"></script>

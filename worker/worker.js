@@ -106,8 +106,9 @@ const SECTIONS = {
   scenario: {
     title: '🎬 Сценарий',
     quick: [
+      { label: '⏭ Далее', cmd: '/scennext' },
       { label: '💬 Ответ', cmd: '/scenreply' },
-      { label: '🎬 Запустить сценарий', cmd: '/scenrun' },
+      { label: '🎬 Только сцена', cmd: '/scenrun' },
       { label: '🎭 Все ответят', cmd: '/scenmulti' },
       { label: '👥 Участники', cmd: '/scenario participants' },
       { label: '🏙️ К Городу', cmd: '/city' },
@@ -147,15 +148,18 @@ const HELP_TEXT = [
   '🙈 /genblind Имя — не видит игрока (только сценарий), /gensee Имя — вернуть, /genstatus Имя — цикл 🗣→👀→🙈',
   '🎭 /background [Имя] — фоновый состав (участвует в сцене, не говорит); /create Имя [| био] — сгенерировать персонажа из био с таблицей параметров, типажем и фетишами и добавить в общий чат',
   '📜 /genscenario [текст|auto|clear] — сценарий/задача общего чата перед началом',
+  '🎲 /games [название|код|clear] — лор игр и фетишей Кривограда: выбрать игру/фетиш для сценария (/игры, /фетиши)',
   '⚡ /genstep [направление] — генератор событий: продвинуть сценарий на шаг; /genauto on|off [мин] — авто-симуляция',
   '🫂 /side Имя1, Имя2 [| тема] — отдельный мини-диалог для части участников; /sidesay Имя, /sidejoin, /sideleave, /sideend — управление им',
   '💬 /gensay Имя [текст] — дать конкретному персонажу (в т.ч. созданному через /create) ответить сейчас; кнопка «💬 Имя»',
+  '⚙️ /param Имя | похоть=8 | карма=3 | симпатия=50 | краш=9 | статус=6 | кому=Игрок — редактировать параметры персонажа и отношения',
   '🧰 Персонажи: /lib [поиск] и /libadd Имя — библиотека «Города»; /addchar <share-ссылка> — добавить по ссылке; /edit Имя | Поле: значение — ручная правка карточки; /charmem Имя [| текст|clear] — посмотреть/изменить память; /summarize Имя — суммария по системе Киры; /alias Имя → Псевдоним (/aliases) — псевдоним при одинаковых именах',
   '📍 Локации и связь: /move Имя → Локация — переместить, /locs — кто где, /sms Имя <текст> — личное сообщение тому, кто не рядом (другие не видят)',
   '✨ /encounter [Имя] [кому] — встреча с персонажем или сюжетом из /encounters (Тарквин, Морвенна, Элария, Dungeon Master, The Sex Game sweat, Sophia, Neptune, Succubus Curse RPG, The ferma, Morana); /encounters — список. Они появляются в любом сюжете сами, не обязательно игроку.',
   '🏆 /points [Имя ±N|reset] — очки доминации (100 = полный контроль сюжета, «игрушка на поводке»); /relations [Имя] — таблица симпатии 0–100 и статусов 0–7',
   '📊 /stats [Имя] — таблица характеристик персонажей (настроение, похоть, раскрепощённость, карма, похуй, желание, очки)',
-  '🎬 /scenario [текст|auto] — сценарный режим: сначала сценарий, затем участники из добавленных персов; /scenadd, /scenstart, /scenrun, /scenreply, /scenmulti, /scenreset',
+  '🎬 /scenario [текст|auto] — сценарный режим в два шага: 1) «Видно всем» → 2) «Правила сценария» (/scenrules) → участники; /scenadd, /scenstart, /scenrun, /scenreply, /scenmulti, /scenreset',
+  '⏭ /scennext [направление] — сцена делает один ход и отвечает следующий активный участник; /scenrun — только сцена; /scenmulti — каждый активный по очереди; /scenstatus Имя — активный чат; /scensummary — сводка «что происходит вокруг»; /scenadd <любое имя> — добавить участника',
   'В режиме персонажа любой свободный текст — реплика ему.',
 ].join('\n');
 
@@ -171,12 +175,14 @@ const COMMAND_SECTION = {
   '/create': 'char', '/gencreate': 'char', '/создать': 'char', '/персонаж': 'char',
   '/background': 'char', '/bg': 'char', '/фон': 'char', '/cast': 'char',
   '/genscenario': 'char', '/genscen': 'char', '/общийсценарий': 'char', '/задача': 'char',
+  '/games': 'char', '/игры': 'char', '/game': 'char', '/фетиши': 'char', '/fetish': 'char',
   '/genstep': 'char', '/gensim': 'char', '/genevent': 'char', '/gennext': 'char', '/событие': 'char', '/продвинуть': 'char', '/симуляция': 'char', '/genblindreply': 'char',
   '/side': 'char', '/mini': 'char', '/sidechat': 'char', '/мини': 'char', '/минидиалог': 'char', '/отдельныйдиалог': 'char',
   '/sidejoin': 'char', '/sideleave': 'char', '/sidesay': 'char', '/sidestatus': 'char',
   '/sideend': 'char', '/endside': 'char', '/exitmini': 'char', '/выйтиизмини': 'char',
   '/gensay': 'char', '/genreply': 'char', '/ответитьза': 'char', '/заперса': 'char', '/отимени': 'char',
   '/edit': 'char', '/charcard': 'char', '/редактировать': 'char', '/карточка': 'char',
+  '/param': 'char', '/params': 'char', '/параметры': 'char', '/стат': 'char', '/statsedit': 'char',
   '/charmem': 'char', '/memchar': 'char', '/памятьперса': 'char', '/память': 'char',
   '/summarize': 'char', '/summarychar': 'char', '/саммари': 'char', '/суммари': 'char', '/вью': 'char',
   '/alias': 'char', '/псевдоним': 'char', '/nick': 'char', '/nickname': 'char', '/aliases': 'char',
@@ -193,6 +199,11 @@ const COMMAND_SECTION = {
   '/scenario': 'scenario', '/сценарий': 'scenario', '/scene': 'scenario',
   '/scenadd': 'scenario', '/scenstart': 'scenario', '/scenrun': 'scenario',
   '/scenreply': 'scenario', '/scenmulti': 'scenario', '/scenreset': 'scenario',
+  '/scenrules': 'scenario', '/правиласценария': 'scenario',
+  '/scennext': 'scenario', '/далее': 'scenario', '/next': 'scenario', '/следующий': 'scenario', '/шаг': 'scenario',
+  '/scenstatus': 'scenario', '/scenactive': 'scenario', '/scenpassive': 'scenario', '/scenchat': 'scenario', '/состав': 'scenario',
+  '/scensummary': 'scenario', '/scensum': 'scenario', '/сводка': 'scenario',
+  '/scenpage': 'scenario', '/scennextpage': 'scenario', '/scenprevpage': 'scenario', '/ещё': 'scenario', '/назад': 'scenario',
   '/image': 'char', '/photo': 'char', '/img': 'char', '/prompt': 'char', '/view': 'char',
   '/initiative': 'char', '/resetproactive': 'char', '/proactiveinfo': 'char',
   '/new': 'char', '/newchat': 'char', '/reset': 'char',
@@ -206,7 +217,10 @@ const COMMAND_SECTION = {
   '/mem': 'memory', '/savemem': 'memory', '/summary': 'memory', '/lore': 'memory',
 };
 const CHAR_CONTROL_COMMANDS = new Set(['/city', '/char', '/who', '/auto', '/proactive', '/general', '/group', '/общий', '/start', '/help', '/menu', '/section',
-  '/scenario', '/сценарий', '/scene', '/scenadd', '/scenstart', '/scenrun', '/scenreply', '/scenmulti', '/scenreset']);
+  '/scenario', '/сценарий', '/scene', '/scenadd', '/scenstart', '/scenrun', '/scenreply', '/scenmulti', '/scenreset',
+  '/scenrules', '/правиласценария',
+  '/scennext', '/далее', '/next', '/следующий', '/шаг', '/scenstatus', '/scenactive', '/scenpassive', '/scenchat', '/состав',
+  '/scensummary', '/scensum', '/сводка', '/scenpage', '/scennextpage', '/scenprevpage', '/ещё', '/назад']);
 const CHARACTERS = {
   'кира': 'Кира',
   'софия': 'София',
@@ -229,10 +243,15 @@ const CHARACTERS = {
 };
 const IMAGE_COMMANDS = new Set(['/image', '/photo', '/img', '/фото', '/картинка']);
 const CHAR_CONTROL_COMMANDS_EXTRA = new Set(['/prompt', '/view', '/initiative', '/resetproactive', '/proactiveinfo', '/new', '/newchat', '/reset', '/lore', '/refreshchar', '/reloadchar', '/loadchar',
+  '/games', '/игры', '/game', '/фетиши', '/fetish',
   '/edit', '/charcard', '/редактировать', '/карточка', '/charmem', '/memchar', '/памятьперса', '/память',
+  '/param', '/params', '/параметры', '/стат', '/statsedit',
   '/summarize', '/summarychar', '/саммари', '/суммари', '/вью', '/alias', '/псевдоним', '/nick', '/nickname', '/aliases',
   '/lib', '/библиотека', '/peoplelib', '/персы', '/libadd', '/добавитьизбиблиотеки', '/libcreate', '/addchar', '/добавитьперса', '/importchar', '/персссылка']);
-const SCENARIO_CMD_SET = new Set(['/scenario', '/сценарий', '/scene', '/scenadd', '/scenstart', '/scenrun', '/scenreply', '/scenmulti', '/scenreset']);
+const SCENARIO_CMD_SET = new Set(['/scenario', '/сценарий', '/scene', '/scenadd', '/scenstart', '/scenrun', '/scenreply', '/scenmulti', '/scenreset',
+  '/scenrules', '/правиласценария',
+  '/scennext', '/далее', '/next', '/следующий', '/шаг', '/scenstatus', '/scenactive', '/scenpassive', '/scenchat', '/состав',
+  '/scensummary', '/scensum', '/сводка', '/scenpage', '/scennextpage', '/scenprevpage', '/ещё', '/назад']);
 const MINI_LOCATIONS = ['Общежитие','Кампус','Университет','Библиотека','Школа','Бар','Кафе','Кино','Музей','Клуб','Рынок','Парк','Набережная','Пляж','Вокзал','Больница','Отель','Улица','Дом','Двор','Дача','Подвал','Крыша дома','Стадион','Ресторан','Магазин','Офис','Храм','Торговый центр','Актовый зал'];
 const MINI_PEOPLE = ['Катя Римова','Амина Котова','Алина Соколова','Софья Громова','Артём Власов','Максим Орлов','Егор Лебедев','Полина Крылова','Дарья Миронова','Илья Морозов','Марина Волкова','Ксения Павлова','Кира','София'];
 const MINI_EVENTS = ['Пьянка на пляже','Ночная велопрогулка','Шашлыки на пустыре','Караоке в подвале','День рождения в баре','Киносеанс на ангаре','Вечеринка на заброшке','День студента'];
@@ -255,6 +274,73 @@ function scenarioCandidates(st) {
   }
   return out;
 }
+function scenarioShortLine(text, max = 140) {
+  const s = String(text || '').replace(/\s+/g, ' ').trim();
+  return s.length <= max ? s : s.slice(0, max).replace(/\s+\S*$/, '') + '…';
+}
+function parseScenarioTwoStep(raw) {
+  const text = String(raw || '').trim();
+  if (!text) return { visible: '', rules: '' };
+  const visRe = /^(?:👁\s*)?(?:видно\s+всем|что\s+видят\s+все|шаг\s*1\s*[\.\):]?\s*(?:видно\s+всем|сцена)|visible\s+to\s+all|всем)\s*:/i;
+  const rulesRe = /^(?:📜\s*)?(?:правила(?:\s+(?:сценария|для\s+ведущего|игры))?|шаг\s*2\s*[\.\):]?\s*правила(?:\s+сценария)?|rules)\s*:/i;
+  const ruleStartRe = /^(?:📜\s*)?(?:правила|ведущий|задания?|легенда\s+фетиш|коды?\s+фетиш|начать\s+с|в\s+конце|все\s+начн)/i;
+  let bucket = 'visible', foundMarker = false;
+  const vLines = [], rLines = [];
+  for (const line of text.split(/\r?\n/)) {
+    const t = line.trim();
+    if (rulesRe.test(t)) {
+      bucket = 'rules'; foundMarker = true;
+      const rest = t.replace(rulesRe, '').trim();
+      if (rest) rLines.push(rest);
+      continue;
+    }
+    if (visRe.test(t)) {
+      bucket = 'visible'; foundMarker = true;
+      const rest = t.replace(visRe, '').trim();
+      if (rest) vLines.push(rest);
+      continue;
+    }
+    (bucket === 'rules' ? rLines : vLines).push(line);
+  }
+  let visible = vLines.join('\n').trim(), rules = rLines.join('\n').trim();
+  if (!foundMarker) {
+    const paragraphs = text.split(/\n\s*\n/).map(p => p.trim()).filter(Boolean);
+    if (paragraphs.length > 1) {
+      const rest = paragraphs.slice(1).join('\n\n');
+      if (/ведущ|правил|задан|фетиш|легенд|орги|инцест|постепен|начать\s+с|в\s+конце/i.test(rest)) {
+        visible = paragraphs[0]; rules = rest;
+      }
+    }
+    if (!rules) {
+      const lines = text.split(/\r?\n/);
+      const idx = lines.findIndex((x, i) => i > 0 && ruleStartRe.test(x.trim()));
+      if (idx > 0) { visible = lines.slice(0, idx).join('\n').trim(); rules = lines.slice(idx).join('\n').trim(); }
+    }
+  }
+  return { visible: visible.slice(0, 3000), rules: rules.slice(0, 6000) };
+}
+function parseScenarioNames(raw, known = []) {
+  const s = String(raw || '').trim();
+  if (!s) return { names: [], rejected: false };
+  const badText = s.length > 300
+    || /[.!?«»"()\[\]{}\n\r—]/.test(s)
+    || /ведущ|правил|легенд|фетиш|сценар|участник|задан|орги|инцест|секс|выбор\s+вслух|да\s+или\s+нет|до\s+четыр|номер|вещь\s+за\s+вещью|компания\s+друзей/i.test(s);
+  if (badText) return { names: [], rejected: true };
+  const knownMap = new Map(known.map(n => [String(n).toLowerCase().trim(), String(n)]));
+  const exact = knownMap.get(s.toLowerCase());
+  if (exact) return { names: [exact], rejected: false };
+  const parts = s.split(/[,;]|\s+и\s+/).map(x => x.replace(/^@/, '').trim()).filter(Boolean).slice(0, 8);
+  const names = [];
+  for (const p of parts) {
+    const k = knownMap.get(p.toLowerCase());
+    if (k) { names.push(k); continue; }
+    if (p.length < 2 || p.length > 40 || p.split(/\s+/).length > 3) continue;
+    if (/[^A-Za-zА-Яа-яЁё\d_\s'-]/u.test(p)) continue;
+    if (/ведущ|правил|легенд|фетиш|сценар|участник|задан|орги|инцест|выбор|игра|да\s+или/i.test(p)) continue;
+    names.push(p);
+  }
+  return { names, rejected: names.length === 0 && parts.length > 0 };
+}
 const GENERAL_ROSTER_CMDS = new Set([
   '/general', '/group', '/общий',
   '/genadd', '/generaladd', '/добавить',
@@ -272,6 +358,7 @@ const GENERAL_ROSTER_CMDS = new Set([
   '/create', '/gencreate', '/создать', '/персонаж',
   '/background', '/bg', '/фон', '/cast',
   '/genscenario', '/genscen', '/общийсценарий', '/задача',
+  '/games', '/игры', '/game', '/фетиши', '/fetish',
   '/encounter', '/enc', '/встреча', '/генвстреча', '/encounters', '/встречи',
   '/points', '/баллы', '/очки', '/relations', '/симпатия', '/matrix', '/матрица',
   '/stats', '/таблица', '/статы', '/хар',
@@ -436,6 +523,13 @@ function deriveButtons({ section = 'main', text = '', state = {}, extraButtons =
     const stage = state.stage || 'scenario';
     const participants = Array.isArray(state.participants) ? state.participants : [];
     const candidates = Array.isArray(state.candidates) ? state.candidates : [];
+    const sc = state.scenario || {};
+    const active = Array.isArray(sc.active) ? sc.active : (Array.isArray(state.active) ? state.active : participants);
+    const inactive = Array.isArray(sc.inactive) ? sc.inactive : participants.filter(n => !active.some(a => a.toLowerCase() === n.toLowerCase()));
+    const page = Number(sc.page ?? state.page ?? 0);
+    const perPage = 5;
+    const totalPages = Math.max(1, Math.ceil(candidates.length / perPage));
+    const shown = candidates.slice(page * perPage, page * perPage + perPage);
     const buttons = [];
     if (stage === 'scenario') {
       buttons.push(
@@ -445,29 +539,45 @@ function deriveButtons({ section = 'main', text = '', state = {}, extraButtons =
         { label: '🔄 Меню', cmd: '/menu' },
       );
     } else if (stage === 'participants') {
-      for (const name of candidates.slice(0, 6)) {
+      for (const name of shown) {
         buttons.push({ label: (participants.includes(name) ? '✅ ' : '➕ ') + name, cmd: '/scenadd ' + name });
+      }
+      if (totalPages > 1) {
+        buttons.push({ label: '⬅️ Назад', cmd: '/scenprevpage' });
+        buttons.push({ label: '➡️ Ещё', cmd: '/scennextpage' });
       }
       buttons.push(
         { label: '✅ Начать сценарий', cmd: '/scenstart' },
+        { label: '📜 Правила', cmd: '/scenrules' },
         { label: '✏️ Сменить сценарий', cmd: '/scenario' },
         { label: '🏙️ К Городу', cmd: '/city' },
         { label: '🔄 Меню', cmd: '/menu' },
       );
+    } else if (stage === 'rules') {
+      buttons.push(
+        { label: '📜 Придумать правила', cmd: '/scenrules auto' },
+        { label: '➡️ Без правил', cmd: '/scenrules skip' },
+        { label: '✏️ Сменить сценарий', cmd: '/scenario' },
+        { label: '🔄 Меню', cmd: '/menu' },
+      );
     } else {
+      const toggleName = active.length > 1 ? active[active.length - 1] : (inactive[0] || '');
       buttons.push(
         ...(extraButtons || []).slice(0, 2),
+        { label: '⏭ Далее', cmd: '/scennext' },
         { label: '💬 Ответ', cmd: '/scenreply' },
-        { label: '🎬 Запустить сценарий', cmd: '/scenrun' },
         { label: '🎭 Все ответят', cmd: '/scenmulti' },
+        { label: '🎬 Только сцена', cmd: '/scenrun' },
+        ...(toggleName ? [{ label: (active.some(n => n.toLowerCase() === toggleName.toLowerCase()) ? '🗣 ' : '👀 ') + toggleName, cmd: '/scenstatus ' + toggleName }] : []),
         { label: '👥 Участники', cmd: '/scenario participants' },
+        { label: '📌 Активный чат', cmd: '/scenstatus' },
+        { label: '🌫 Сводка', cmd: '/scensummary' },
         { label: '✏️ Сменить сценарий', cmd: '/scenario' },
-        { label: '🆕 С начала', cmd: '/new' },
         { label: '🏙️ К Городу', cmd: '/city' },
         { label: '🔄 Меню', cmd: '/menu' },
       );
     }
-    return dedupeButtons(buttons).slice(0, 10);
+    return dedupeButtons(buttons).slice(0, 12);
   }
   if (mode === 'general') {
     const participants = Array.isArray(state.generalParticipants) ? state.generalParticipants : [];
@@ -610,14 +720,17 @@ function respondLocally(commandText, st) {
   const cmd = normalizeCommand(raw);
   const arg = commandArg(raw);
   const pick = arr => arr[Math.floor(Math.random() * arr.length)];
+  if (['/games', '/игры', '/game', '/фетиши', '/fetish'].includes(cmd)) {
+    return { text: '🎲 Лор игр и фетишей Кривограда: 16 фетиш-кодов, игры «А слабо?», «Кинки в клубе», «Случайный дом». Выбор игры/фетиша (/games <название|код>) и генерация сценария работают в открытой вкладке моста.', section: 'char' };
+  }
   if (st.mode === 'scenario') {
-    if (st.scenario?.stage === 'running' && (cmd === '/scenrun' || cmd === '/scenreply' || cmd === '/scenmulti' || !cmd)) {
-      const names = st.scenario.participants || [];
+    if (st.scenario?.stage === 'running' && (cmd === '/scenrun' || cmd === '/scenreply' || cmd === '/scenmulti' || cmd === '/scennext' || !cmd)) {
+      const names = (st.scenario.active?.length ? st.scenario.active : st.scenario.participants) || [];
       const who = names[(st.scenario.activeIdx || 0) % Math.max(1, names.length)] || 'Кира';
       st.scenario.activeIdx = ((st.scenario.activeIdx || 0) + (cmd === '/scenmulti' ? names.length : 1)) % Math.max(1, names.length);
       return { text: `🎬 <b>${escHtml(who)}</b>: подключите мост Perchance, чтобы сценарий и реплики генерировались моделью.`, section: 'scenario', isHtml: true };
     }
-    return { text: '🎬 <b>Сценарный режим</b>\nПодключите мост Perchance, чтобы задать сценарий и выбрать участников.', section: 'scenario', isHtml: true };
+    return { text: '🎬 <b>Сценарный режим</b>\nПодключите мост Perchance, чтобы задать сценарий и выбрать участников. Можно добавить ЛЮБОЕ имя: <code>/scenadd Имя</code>.', section: 'scenario', isHtml: true };
   }
   if (st.mode === 'character') {
     const who = st.character || 'Кира';
@@ -646,7 +759,7 @@ function respondLocally(commandText, st) {
             ? { text: '📍 Перемещение персонажей и игрока (/move Имя → Локация) работает в открытой вкладке моста.', section: 'char' }
           : ['/sms', '/смс', '/сообщение'].includes(cmd)
             ? { text: '📱 Личные СМС тому, кто не рядом (/sms Имя <текст>), работают в открытой вкладке моста.', section: 'char' }
-          : { text: `👥 <b>Общий чат</b>\n${generalRosterLine(st)}\nНапишите свободно — ответит активный по очереди, или @Имя, чтобы обратиться лично. /genadd Имя — добавить, /genremove Имя — убрать, /genactive / /genpassive / /genblind / /gensee / /genstatus — статусы (🙈 видит только сценарий). /genscenario — сценарий, /genstep или /story [направление] — следующее событие, /gensay Имя — дать ход персонажу, /side Имя1, Имя2 [| тема] — отдельный мини-диалог (/sidesay, /sidejoin, /sideleave, /sideend), /genauto on|off — авто-симуляция, /move Имя → Локация, /locs — кто где, /sms Имя <текст> — личное сообщение не рядом, /encounter — встречи (/encounters — список), /background — фоновые, /create Имя — создать персонажа, /lib [поиск] и /libadd Имя — библиотека, /addchar <share-ссылка> — добавить по ссылке, /edit Имя | Поле: значение — ручная правка, /charmem Имя — память, /summarize Имя — суммария, /alias Имя → Псевдоним.`, section: 'char', isHtml: true };
+          : { text: `👥 <b>Общий чат</b>\n${generalRosterLine(st)}\nНапишите свободно — ответит активный по очереди, или @Имя, чтобы обратиться лично. /genadd Имя — добавить, /genremove Имя — убрать, /genactive / /genpassive / /genblind / /gensee / /genstatus — статусы (🙈 видит только сценарий). /genscenario — сценарий, /genstep или /story [направление] — следующее событие, /gensay Имя — дать ход персонажу, /side Имя1, Имя2 [| тема] — отдельный мини-диалог (/sidesay, /sidejoin, /sideleave, /sideend), /param Имя | похоть=8 | краш=9 — правка параметров, /genauto on|off — авто-симуляция, /move Имя → Локация, /locs — кто где, /sms Имя <текст> — личное сообщение не рядом, /encounter — встречи (/encounters — список), /background — фоновые, /create Имя — создать персонажа, /lib [поиск] и /libadd Имя — библиотека, /addchar <share-ссылка> — добавить по ссылке, /edit Имя | Поле: значение — ручная правка, /charmem Имя — память, /summarize Имя — суммария, /alias Имя → Псевдоним.`, section: 'char', isHtml: true };
     }
     const who = pick(generalActiveNames(st));
     const line = who === 'Кира'
@@ -778,24 +891,37 @@ export class BridgeHub {
     return st;
   }
   scenarioSnapshot(st) {
-    const sc = st.scenario || { text: '', participants: [], activeIdx: 0, stage: 'scenario' };
+    const sc = st.scenario || { text: '', participants: [], active: [], activeIdx: 0, stage: 'scenario', page: 0 };
     const list = sc.participants || [];
+    const active = (Array.isArray(sc.active) && sc.active.length ? sc.active : list).filter(n => list.some(p => p.toLowerCase() === String(n).toLowerCase()));
+    const speakerList = active.length ? active : list;
     return {
-      text: sc.text || '', participants: [...list], activeIdx: sc.activeIdx || 0,
-      stage: sc.stage || 'scenario', speaker: list[(sc.activeIdx || 0) % Math.max(1, list.length)] || '',
-      candidates: scenarioCandidates(st),
+      text: sc.text || '', rules: sc.rules || '', participants: [...list], activeIdx: sc.activeIdx || 0,
+      active: [...speakerList], stage: sc.stage || 'scenario',
+      speaker: speakerList[(sc.activeIdx || 0) % Math.max(1, speakerList.length)] || '',
+      candidates: (Array.isArray(sc.candidates) && sc.candidates.length ? sc.candidates : scenarioCandidates(st)),
+      page: sc.page || 0, place: sc.place || st.place, summary: sc.summary || '', beats: Array.isArray(sc.beats) ? sc.beats.slice(-12) : [],
     };
   }
   scenarioStatusText(st) {
     const sc = this.scenarioSnapshot(st);
     const esc = escHtml;
+    const compact = [
+      `🎬 <b>Видно всем:</b> ${esc(scenarioShortLine(sc.text, 140) || '(не задано)')}`,
+      sc.rules ? `📜 <b>Правила:</b> ${esc(scenarioShortLine(sc.rules, 140))}` : '',
+      `👥 <b>Участники (${sc.participants.length}):</b> ${sc.participants.length ? sc.participants.map(esc).join(', ') : 'пока не выбраны'}`,
+    ].filter(Boolean).join('\n');
     if (sc.stage === 'scenario') {
-      return `🎬 <b>Сценарный режим</b>\nСначала задайте сценарий: опишите ситуацию/завязку одним сообщением или нажмите «🎲 Придумать сценарий», чтобы сгенерировать его автоматически.\nПосле этого выберем участников из добавленных персонажей.`;
+      return `🎬 <b>Сценарный режим, два шага</b>\n1. Что видят все участники (завязка сцены).\n2. Правила для ведущего (/scenrules).\nНапишите шаг 1 или нажмите «🎲 Придумать сценарий».`;
+    }
+    if (sc.stage === 'rules') {
+      return `🎬 <b>Шаг 1 принят:</b> ${esc(scenarioShortLine(sc.text, 200))}\n\n📜 <b>Шаг 2 — правила для сценария</b>: напишите, кто ведёт, когда задание считается выполненным, темп и фетиши, или нажмите «📜 Придумать правила» / «➡️ Без правил».`;
     }
     if (sc.stage === 'participants') {
-      return `🎬 <b>Сценарий:</b> ${esc(sc.text.slice(0, 500))}\n\n👥 <b>Участники (${sc.participants.length}):</b> ${sc.participants.length ? sc.participants.map(esc).join(', ') : 'пока не выбраны'}\nВыберите персонажей кнопками или напишите имена через запятую (можно новое имя). Когда состав готов — «✅ Начать сценарий».`;
+      return `${compact}\nВыберите персонажей кнопками или напишите имена через запятую (можно новое имя). Когда состав готов — «✅ Начать сценарий». /scenrules — правила.`;
     }
-    return `🎬 <b>Сценарий в работе</b>\n${esc(sc.text.slice(0, 400))}\n👥 Участники: ${sc.participants.map(esc).join(', ')}\nСледующий ответ: <b>${esc(sc.speaker || sc.participants[0] || '—')}</b>\nКнопки: «💬 Ответ» (от имени текущего перса), «🎬 Запустить сценарий» (ход сценария), «🎭 Все ответят» (реплика каждого).`;
+    const inactive = sc.participants.filter(n => !(sc.active || []).some(a => a.toLowerCase() === n.toLowerCase()));
+    return `🎬 <b>Сценарий в работе</b>\n${esc(scenarioShortLine(sc.text, 180))}\n🗣 <b>Активный чат:</b> ${(sc.active || []).map(esc).join(', ') || '—'}${inactive.length ? `\n👀 <b>Не в активном чате:</b> ${inactive.map(esc).join(', ')}` : ''}\nСледующий ответ: <b>${esc(sc.speaker || sc.participants[0] || '—')}</b>\nКнопки: «⏭ Далее» (ход сцены + ответ следующего), «💬 Ответ», «🎬 Только сцена», «🎭 Все ответят» (каждый активный по очереди).`;
   }
   async enqueueScenario(chatId, text, kind, userMessageId = null) {
     const snap = await this.withState(() => {
@@ -803,13 +929,6 @@ export class BridgeHub {
       s.mode = 'scenario'; s.section = 'scenario'; s.lastActivity = Date.now();
       return this.scenarioSnapshot(s);
     });
-    if ((kind === 'scenreply' || kind === 'scenmulti') && snap.participants.length) {
-      await this.withState(() => {
-        const s = this.chat(chatId);
-        const n = s.scenario.participants.length;
-        s.scenario.activeIdx = ((s.scenario.activeIdx || 0) + (kind === 'scenmulti' ? n : 1)) % n;
-      });
-    }
     return this.enqueue(chatId, text, {
       mode: 'scenario', character: snap.speaker, kind, userMessageId, scenario: snap,
     });
@@ -875,6 +994,22 @@ export class BridgeHub {
         if (typeof statePatch.generalLastEventAt === 'number') st.generalLastEventAt = statePatch.generalLastEventAt;
         if (typeof statePatch.generalScenario === 'string') st.generalScenario = statePatch.generalScenario;
         if ('sideChat' in statePatch) st.sideChat = statePatch.sideChat || null;
+        if (statePatch.scenario && typeof statePatch.scenario === 'object') {
+          if (!st.scenario || typeof st.scenario !== 'object') st.scenario = { text: '', participants: [], active: [], activeIdx: 0, stage: 'scenario' };
+          const ps = statePatch.scenario;
+          if (typeof ps.text === 'string') st.scenario.text = ps.text;
+          if (typeof ps.rules === 'string') st.scenario.rules = ps.rules;
+          if (Array.isArray(ps.participants)) st.scenario.participants = ps.participants.slice(0, 12);
+          if (Array.isArray(ps.active)) st.scenario.active = ps.active.slice(0, 12);
+          if (typeof ps.activeIdx === 'number') st.scenario.activeIdx = ps.activeIdx;
+          if (typeof ps.stage === 'string') st.scenario.stage = ps.stage;
+          if (typeof ps.page === 'number') st.scenario.page = ps.page;
+          if (typeof ps.place === 'string') st.scenario.place = ps.place;
+          if (typeof ps.summary === 'string') st.scenario.summary = ps.summary;
+          if (Array.isArray(ps.beats)) st.scenario.beats = ps.beats.slice(-12);
+          if (typeof ps.sinceSummary === 'number') st.scenario.sinceSummary = ps.sinceSummary;
+          if (typeof ps.speaker === 'string') st.scenario.speaker = ps.speaker;
+        }
         if (statePatch?.scenarioChars) {
           for (const name of statePatch.scenarioChars) {
             if (name && !st.scenarioChars.includes(name)) st.scenarioChars.push(name);
@@ -997,23 +1132,23 @@ export class BridgeHub {
     return { queued: true, jobId: job.id };
   }
   async handleScenario(chatId, text, cmd, arg, userMessageId) {
-    const SCEN_CMDS = new Set(['/scenario', '/сценарий', '/scene', '/scenadd', '/scenstart', '/scenrun', '/scenreply', '/scenmulti', '/scenreset']);
+    const SCEN_CMDS = SCENARIO_CMD_SET;
     const setStage = stage => this.withState(() => {
       const s = this.chat(chatId);
       s.mode = 'scenario'; s.section = 'scenario'; s.lastActivity = Date.now();
       s.scenario.stage = stage;
       return this.scenarioSnapshot(s);
     }).then(() => this.withState(() => this.chat(chatId)));
-    const replyStatus = async () => {
+    const replyStatus = async (note = '') => {
       const s = await this.withState(() => this.chat(chatId));
-      return this.deliver(chatId, this.scenarioStatusText(s), { section: 'scenario', isHtml: true, mode: 'scenario' });
+      return this.deliver(chatId, (note ? escHtml(note) + '\n' : '') + this.scenarioStatusText(s), { section: 'scenario', isHtml: true, mode: 'scenario' });
     };
 
     if (cmd === '/scenreset') {
       await this.withState(() => {
         const s = this.chat(chatId);
         s.mode = 'scenario'; s.section = 'scenario'; s.lastActivity = Date.now();
-        s.scenario = { text: '', participants: [], activeIdx: 0, stage: 'scenario' };
+        s.scenario = { text: '', rules: '', participants: [], active: [], activeIdx: 0, stage: 'scenario', messages: [], beats: [], summary: '', sinceSummary: 0, page: 0, place: s.place };
       });
       return replyStatus();
     }
@@ -1029,12 +1164,16 @@ export class BridgeHub {
         return this.enqueueScenario(chatId, '/scenario auto', 'scenario_generate', userMessageId);
       }
       if (sub) {
+        const two = parseScenarioTwoStep(sub);
         await this.withState(() => {
           const s = this.chat(chatId);
           s.mode = 'scenario'; s.section = 'scenario'; s.lastActivity = Date.now();
-          s.scenario.text = sub.slice(0, 3000);
-          s.scenario.stage = 'participants';
+          s.scenario.text = two.visible.slice(0, 3000);
+          s.scenario.rules = two.rules.slice(0, 6000);
+          s.scenario.stage = two.rules ? 'participants' : 'rules';
           s.scenario.activeIdx = 0;
+          s.scenario.active = [];
+          s.scenario.page = 0;
         });
         return replyStatus();
       }
@@ -1043,20 +1182,51 @@ export class BridgeHub {
     }
     const s0 = await this.withState(() => this.chat(chatId));
     const stage = s0.scenario?.stage || 'scenario';
+    if (cmd === '/scenrules' || cmd === '/правиласценария' || (!cmd && stage === 'rules')) {
+      const raw = cmd === '/scenrules' || cmd === '/правиласценария' ? arg.trim() : text.trim();
+      if (/^(clear|сброс|убрать|нет|skip|без\s+правил|далее|к\s+участникам)$/i.test(raw)) {
+        await this.withState(() => {
+          const s = this.chat(chatId);
+          s.mode = 'scenario'; s.section = 'scenario'; s.lastActivity = Date.now();
+          s.scenario.rules = ''; s.scenario.stage = 'participants';
+        });
+        return replyStatus();
+      }
+      if (/^(auto|придумай|сгенерируй)\b/i.test(raw)) {
+        return this.enqueueScenario(chatId, '/scenrules auto', 'scenario_rules', userMessageId);
+      }
+      if (!raw) {
+        const s = await this.withState(() => this.chat(chatId));
+        return this.deliver(chatId, (s.scenario.rules ? `📜 <b>Правила сценария:</b>\n${escHtml(s.scenario.rules)}\n\n` : '📜 Правила пока не заданы.\n')
+          + 'Изменить: <code>/scenrules &lt;текст&gt;</code> | <code>/scenrules auto</code> | <code>/scenrules clear</code>\n' + this.scenarioStatusText(s), {
+          section: 'scenario', isHtml: true, mode: 'scenario',
+        });
+      }
+      const cleaned = raw.replace(/^\s*(?:📜\s*)?правила(?:\s+(?:сценария|для\s+ведущего))?\s*:/i, '').trim().slice(0, 6000);
+      await this.withState(() => {
+        const s = this.chat(chatId);
+        s.mode = 'scenario'; s.section = 'scenario'; s.lastActivity = Date.now();
+        s.scenario.rules = cleaned; s.scenario.stage = 'participants';
+      });
+      return replyStatus();
+    }
     if (cmd === '/scenadd' || (!cmd && stage === 'participants')) {
       const raw = cmd === '/scenadd' ? arg : text;
-      const names = raw.trim().toLowerCase() === 'all'
-        ? scenarioCandidates(s0).slice(0, 4)
-        : raw.split(/[,;]|\s+и\s+/).map(x => x.replace(/^@/, '').trim()).filter(Boolean).slice(0, 8);
-      if (!names.length) return replyStatus();
+      const parsed = raw.trim().toLowerCase() === 'all'
+        ? { names: scenarioCandidates(s0).slice(0, 4), rejected: false }
+        : parseScenarioNames(raw, scenarioCandidates(s0));
+      if (parsed.rejected) {
+        return replyStatus('❌ Похоже на текст сценария или правил, а не на имена. Укажите имена через запятую (до 8, каждое до 3 слов) или выберите кнопками.');
+      }
+      if (!parsed.names.length) return replyStatus();
       await this.withState(() => {
         const s = this.chat(chatId);
         s.mode = 'scenario'; s.section = 'scenario'; s.lastActivity = Date.now();
         s.scenario.stage = 'participants';
-        for (const name of names) {
+        for (const name of parsed.names) {
           const i = s.scenario.participants.findIndex(x => x.toLowerCase() === name.toLowerCase());
           if (i >= 0) s.scenario.participants.splice(i, 1);
-          else if (s.scenario.participants.length < 8 && /^[\p{L}\d_\s\-]{2,60}$/u.test(name)) {
+          else if (s.scenario.participants.length < 12) {
             s.scenario.participants.push(name);
             if (!scenarioCandidates(s).some(x => x.toLowerCase() === name.toLowerCase()) && !s.scenarioChars.includes(name)) {
               s.scenarioChars.push(name);
@@ -1075,17 +1245,42 @@ export class BridgeHub {
         });
       }
       await setStage('running');
+      await this.withState(() => {
+        const s = this.chat(chatId);
+        s.scenario.active = [...s.scenario.participants];
+        s.scenario.activeIdx = 0;
+        s.scenario.beats = [];
+        s.scenario.summary = '';
+        s.scenario.sinceSummary = 0;
+        s.scenario.place = s.place;
+      });
       const cur = await this.withState(() => this.chat(chatId));
-      return this.deliver(chatId, `🎬 <b>Сценарий готов</b>\nУчастники: ${cur.scenario.participants.map(escHtml).join(', ')}\nНажмите «🎬 Запустить сценарий», чтобы начать, или «💬 Ответ» от имени ${escHtml(cur.scenario.participants[0])}.`, {
+      return this.deliver(chatId, `🎬 <b>Сценарий готов</b>\nУчастники: ${cur.scenario.participants.map(escHtml).join(', ')}\nНажмите «⏭ Далее»: сцена сделает один ход, затем ответит следующий активный участник.`, {
+        section: 'scenario', isHtml: true, mode: 'scenario',
+      });
+    }
+    if (cmd === '/scenpage' || ['/scennextpage', '/scenprevpage', '/ещё', '/назад'].includes(cmd)) {
+      await this.withState(() => {
+        const s = this.chat(chatId);
+        const total = Math.max(1, Math.ceil(scenarioCandidates(s).length / 5));
+        const delta = /prev|назад/i.test(cmd) ? -1 : (/^\d+$/.test(arg.trim()) ? Number(arg.trim()) - 1 - (s.scenario.page || 0) : 1);
+        s.scenario.page = Math.max(0, Math.min(total - 1, (s.scenario.page || 0) + delta));
+      });
+      const fresh = await this.withState(() => this.chat(chatId));
+      const snap = this.scenarioSnapshot(fresh);
+      return this.deliver(chatId, `👥 Список персонажей, стр. ${(snap.page || 0) + 1}/${Math.max(1, Math.ceil(snap.candidates.length / 5))}. Выберите кнопкой или напишите <code>/scenadd &lt;любое имя&gt;</code>.`, {
         section: 'scenario', isHtml: true, mode: 'scenario',
       });
     }
     if (!cmd && stage === 'scenario') {
+      const two = parseScenarioTwoStep(text);
       await this.withState(() => {
         const s = this.chat(chatId);
         s.mode = 'scenario'; s.section = 'scenario'; s.lastActivity = Date.now();
-        s.scenario.text = text.slice(0, 3000);
-        s.scenario.stage = 'participants';
+        s.scenario.text = two.visible.slice(0, 3000);
+        s.scenario.rules = two.rules.slice(0, 6000);
+        s.scenario.stage = two.rules ? 'participants' : 'rules';
+        s.scenario.page = 0;
       });
       return replyStatus();
     }
@@ -1093,6 +1288,43 @@ export class BridgeHub {
     if (s1.scenario.stage !== 'running' || !s1.scenario.participants.length) {
       return this.deliver(chatId, this.scenarioStatusText(s1), { section: 'scenario', isHtml: true, mode: 'scenario' });
     }
+    if (cmd === '/scenstatus' || ['/scenactive', '/scenpassive', '/scenchat', '/состав'].includes(cmd)) {
+      const snap = this.scenarioSnapshot(s1);
+      const active = [...(snap.active || [])];
+      if (cmd === '/scenpassive' || cmd === '/scenactive') {
+        const wanted = cmd === '/scenactive';
+        const names = arg.split(/[,;]\s*/).map(x => x.replace(/^@/, '').trim()).filter(Boolean);
+        for (const n of names) {
+          const real = snap.participants.find(p => p.toLowerCase() === n.toLowerCase());
+          if (!real) continue;
+          const has = active.some(a => a.toLowerCase() === real.toLowerCase());
+          if (has !== wanted) {
+            const next = wanted ? [...active, real] : active.filter(a => a.toLowerCase() !== real.toLowerCase());
+            if (next.length) active.splice(0, active.length, ...next);
+          }
+        }
+      } else if (arg.trim()) {
+        const real = snap.participants.find(p => p.toLowerCase() === arg.trim().toLowerCase());
+        if (real) {
+          const has = active.some(a => a.toLowerCase() === real.toLowerCase());
+          const next = has ? active.filter(a => a.toLowerCase() !== real.toLowerCase()) : [...active, real];
+          if (next.length) active.splice(0, active.length, ...next);
+        }
+      }
+      await this.withState(() => {
+        const s = this.chat(chatId);
+        s.scenario.active = [...active];
+        s.scenario.activeIdx = (s.scenario.activeIdx || 0) % Math.max(1, active.length);
+      });
+      const fresh = await this.withState(() => this.chat(chatId));
+      const fsnap = this.scenarioSnapshot(fresh);
+      const inactive = fresh.scenario.participants.filter(n => !active.some(a => a.toLowerCase() === n.toLowerCase()));
+      return this.deliver(chatId, `📌 <b>Активный чат:</b> 🗣 ${active.map(escHtml).join(', ') || 'никого'}\n👀 <b>Не в активном чате:</b> ${inactive.map(escHtml).join(', ') || 'никого'}\nСледующий ответ: <b>${escHtml(fsnap.speaker || '—')}</b>\nПереключить: <code>/scenstatus Имя</code> или <code>/scenactive Имя1, Имя2</code> / <code>/scenpassive Имя</code>`, {
+        section: 'scenario', isHtml: true, mode: 'scenario',
+      });
+    }
+    if (['/scennext', '/далее', '/next', '/следующий', '/шаг'].includes(cmd)) return this.enqueueScenario(chatId, text, 'scennext', userMessageId);
+    if (['/scensummary', '/scensum', '/сводка'].includes(cmd)) return this.enqueueScenario(chatId, cmd, 'scensummary', userMessageId);
     if (cmd === '/scenrun') return this.enqueueScenario(chatId, cmd, 'scenrun', userMessageId);
     if (cmd === '/scenmulti') return this.enqueueScenario(chatId, cmd, 'scenmulti', userMessageId);
     if (cmd === '/scenreply') return this.enqueueScenario(chatId, '(ответ от имени текущего персонажа)', 'scenreply', userMessageId);
@@ -1265,7 +1497,7 @@ export class BridgeHub {
     }
     if (cmd === '/who') {
       return this.deliver(chatId, st.mode === 'general'
-        ? `👥 <b>Общий чат</b>: ${(st.generalParticipants || ['Кира', 'София']).map(escHtml).join(', ')}.\n${generalRosterLine(st)}\n@Имя — обратиться лично; /genstep или /story — следующее событие по сценарию; /side Имя1, Имя2 — мини-диалог; /genadd Имя — добавить. Личные диалоги не смешиваются. /char <имя> — личный чат, /city — к Городу.`
+        ? `👥 <b>Общий чат</b>: ${(st.generalParticipants || ['Кира', 'София']).map(escHtml).join(', ')}.\n${generalRosterLine(st)}\n@Имя — обратиться лично; /genstep или /story — следующее событие по сценарию; /side Имя1, Имя2 — мини-диалог; /param Имя | похоть=8 — параметры; /genadd Имя — добавить. Личные диалоги не смешиваются. /char <имя> — личный чат, /city — к Городу.`
         : st.mode === 'character'
           ? `Сейчас на связи: <b>${escHtml(st.character)}</b>. Автозаход раз в 5 мин: ${st.auto ? 'вкл' : 'выкл'}. /general — общий чат, /city — к Городу.`
           : `Сейчас на связи: <b>Город</b>. /char Кира, /char София или /general — общий чат.`,
@@ -1643,7 +1875,12 @@ export default {
         { command: 'create', description: 'Создать персонажа из фонового состава' },
         { command: 'gensay', description: 'Дать ход конкретному персонажу: /gensay Имя' },
         { command: 'genscenario', description: 'Сценарий/задача для общего чата' },
+        { command: 'games', description: 'Лор игр и фетишей: выбрать игру/фетиш для сценария' },
         { command: 'scenario', description: 'Сценарный режим: сценарий → участники → ход' },
+        { command: 'scennext', description: 'Далее: ход сцены + ответ следующего участника' },
+        { command: 'scenstatus', description: 'Кто в активном чате сценария' },
+        { command: 'scensummary', description: 'Сводка «что происходит вокруг»' },
+        { command: 'scenmulti', description: 'Все активные отвечают по очереди' },
         { command: 'city', description: 'Вернуться к «Городу»' },
         { command: 'proactive', description: 'Ход персонажа сейчас' },
         { command: 'auto', description: 'Автозаход раз в 5 мин on/off' },
@@ -1655,6 +1892,7 @@ export default {
         { command: 'new', description: 'Новый диалог с пустой памятью' },
         { command: 'lore', description: 'Лор чата: показать / добавить / clear' },
         { command: 'refreshchar', description: 'Подтянуть актуальную карточку перса' },
+        { command: 'param', description: 'Редактировать параметры: /param Имя | похоть=8' },
         { command: 'map', description: 'Карта города' },
         { command: 'people', description: 'Жители города' },
         { command: 'event', description: 'Событие из афиши' },

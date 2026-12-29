@@ -39,7 +39,7 @@ const buttons = () => {
 
 // 1. Вход в сценарный режим → просит сценарий,起身 кнопка генератора
 await hub.handleText('42', '/scenario', 1);
-assert(lastText().includes('задайте сценарий'), 'не просит сценарий');
+assert(lastText().includes('два шага') || lastText().includes('шаг 1'), 'не просит сценарий в два шага');
 assert((await st()).mode === 'scenario' && (await st()).scenario.stage === 'scenario', 'стадия scenario');
 let cmds = (await st()).buttonsRegistry;
 assert(cmds.includes('/scenario auto'), 'нет кнопки придумать сценарий');
@@ -48,9 +48,16 @@ assert(cmds.includes('/scenario auto'), 'нет кнопки придумать 
 await hub.handleText('42', '/scenario auto', 2);
 let job = await pollJob();
 assert(job.kind === 'scenario_generate' && job.mode === 'scenario', 'задача генератора сценария');
-await hub.submitResult({ jobId: job.id, text: 'Кира и София встречаются в кафе под дождём.', section: 'scenario' });
+await hub.submitResult({ jobId: job.id, text: 'Видно всем: Кира и София встречаются в кафе под дождём.\n\nПравила сценария: Ведущий определяет кто что с кем когда и как.', section: 'scenario' });
 await hub.handleText('42', '/scenario Кира и София встречаются в кафе под дождём.', 3);
-assert((await st()).scenario.stage === 'participants', 'переход к участникам');
+assert((await st()).scenario.stage === 'rules', 'после шага 1 ждём шаг 2 (правила)');
+await hub.handleText('42', '/scenrules Ведущий определяет кто что с кем когда и как.', 31);
+assert((await st()).scenario.stage === 'participants', 'переход к участникам после правил');
+assert((await st()).scenario.rules.includes('Ведущий'), 'правила сохранены');
+// Текст правил/сценария не превращается в участников
+await hub.handleText('42', '/scenadd выбор вслух, да или нет, до четырёх пар, B в комнаты, номер четыре, номер один, ты, вещь за вещью', 32);
+assert((await st()).scenario.participants.length === 0, 'фразы из правил не стали участниками');
+assert(lastText().includes('Похоже на текст'), 'есть предупреждение о мусоре');
 
 // 3. Выбор существующих добавленных персонажей
 await hub.handleText('42', '/scenadd Кира', 4);
@@ -63,7 +70,7 @@ assert((await st()).buttonsRegistry.includes('/scenstart'), 'нет кнопки
 await hub.handleText('42', '/scenstart', 6);
 assert((await st()).scenario.stage === 'running', 'не запущена стадия running');
 cmds = (await st()).buttonsRegistry;
-assert(cmds.includes('/scenreply') && cmds.includes('/scenrun') && cmds.includes('/scenmulti'), 'нет кнопок ответ/ран/мульти');
+assert(cmds.includes('/scennext') && cmds.includes('/scenreply') && cmds.includes('/scenrun') && cmds.includes('/scenmulti'), 'нет кнопок далее/ответ/ран/мульти');
 
 // 5. Ход сценария с подписью «🎬 Сценарий»
 await hub.handleText('42', '/scenrun', 7);
@@ -76,19 +83,37 @@ assert(lastText().includes('<b>🎬 Сценарий</b>: Дверь кафе'),
 await hub.handleText('42', '/scenreply', 8);
 job = await pollJob();
 assert(job.kind === 'scenreply' && job.character === 'Кира' && job.scenario.speaker === 'Кира', 'первый ответ не от Киры');
-await hub.submitResult({ jobId: job.id, text: 'Ну привет.', section: 'scenario', sender: 'Кира', senderLabel: '🎭 Сценарий · Кира' });
-assert(lastText().includes('<b>🎭 Сценарий · Кира</b>: Ну привет.'), 'нет имени Киры в ответе');
+await hub.submitResult({ jobId: job.id, text: 'Кира: Ну привет.', section: 'scenario', sender: 'Кира', senderLabel: '🎭 Сценарий · Кира', state: { scenario: { active: ['Кира', 'София'], activeIdx: 1, stage: 'running', participants: ['Кира', 'София'] } } });
+assert(lastText().includes('<b>🎭 Сценарий · Кира</b>') && lastText().includes('Кира: Ну привет.'), 'нет имени Киры в ответе');
 await hub.handleText('42', '/scenreply', 9);
 job = await pollJob();
 assert(job.character === 'София', 'не ротировался спикер на Софию');
-await hub.submitResult({ jobId: job.id, text: 'Привет, я София.', section: 'scenario', sender: 'София', senderLabel: '🎭 Сценарий · София' });
+await hub.submitResult({ jobId: job.id, text: 'София: Привет, я София.', section: 'scenario', sender: 'София', senderLabel: '🎭 Сценарий · София', state: { scenario: { active: ['Кира', 'София'], activeIdx: 0, stage: 'running', participants: ['Кира', 'София'] } } });
 
-// 7. Multiple reply и сброс
-await hub.handleText('42', '/scenmulti', 10);
+// 7. «Далее» = ход сцены + ответ следующего активного участника
+await hub.handleText('42', '/scennext', 10);
+job = await pollJob();
+assert(job.kind === 'scennext' && job.character === 'Кира', 'scennext не даёт ход Кире');
+await hub.submitResult({ jobId: job.id, text: '🎬 Сценарий\nВ кафе погас свет.\n\nКира: Подожди секунду.', section: 'scenario', sender: 'Кира', senderLabel: '⏭ Далее · Кира', state: { scenario: { active: ['Кира', 'София'], activeIdx: 1, stage: 'running', participants: ['Кира', 'София'] } } });
+
+// 8. Строгий активный чат / сводка / multiple / сброс
+await hub.handleText('42', '/scenstatus София', 11);
+assert((await st()).scenario.active.join(',') === 'Кира', 'София не убрана из активного чата');
+await hub.handleText('42', '/scenreply', 12);
+job = await pollJob();
+assert(job.character === 'Кира', 'неактивный участник не должен отвечать');
+await hub.submitResult({ jobId: job.id, text: 'Кира: Я одна тут.', section: 'scenario', sender: 'Кира', state: { scenario: { active: ['Кира'], activeIdx: 0, stage: 'running', participants: ['Кира', 'София'] } } });
+await hub.handleText('42', '/scenstatus София', 13);
+assert((await st()).scenario.active.join(',') === 'Кира,София', 'София не возвращена в активный чат');
+await hub.handleText('42', '/scensummary', 14);
+job = await pollJob();
+assert(job.kind === 'scensummary', 'нет задачи сводки');
+await hub.submitResult({ jobId: job.id, text: '🌫 Что происходит вокруг\nВ кафе погас свет, на улице дождь.', section: 'scenario' });
+await hub.handleText('42', '/scenmulti', 15);
 job = await pollJob();
 assert(job.kind === 'scenmulti', 'не задача scenmulti');
 await hub.submitResult({ jobId: job.id, text: '👥 Кира: раз\n\n👥 София: два', section: 'scenario' });
-await hub.handleText('42', '/scenreset', 11);
+await hub.handleText('42', '/scenreset', 16);
 assert((await st()).scenario.text === '' && (await st()).scenario.stage === 'scenario', 'не сбросился сценарий');
 
 return { ok: true, sentCount: sent.length };
