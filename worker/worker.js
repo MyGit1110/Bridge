@@ -148,6 +148,7 @@ const HELP_TEXT = [
   '🎭 /background [Имя] — фоновый состав (участвует в сцене, не говорит); /create Имя [| био] — сгенерировать персонажа из био с таблицей параметров, типажем и фетишами и добавить в общий чат',
   '📜 /genscenario [текст|auto|clear] — сценарий/задача общего чата перед началом',
   '⚡ /genstep [направление] — генератор событий: продвинуть сценарий на шаг; /genauto on|off [мин] — авто-симуляция',
+  '💬 /gensay Имя [текст] — дать конкретному персонажу (в т.ч. созданному через /create) ответить сейчас; кнопка «💬 Имя»',
   '📍 Локации и связь: /move Имя → Локация — переместить, /locs — кто где, /sms Имя <текст> — личное сообщение тому, кто не рядом (другие не видят)',
   '✨ /encounter [Имя] [кому] — встреча с персонажем или сюжетом из /encounters (Тарквин, Морвенна, Элария, Dungeon Master, The Sex Game sweat, Sophia, Neptune, Succubus Curse RPG, The ferma, Morana); /encounters — список. Они появляются в любом сюжете сами, не обязательно игроку.',
   '🏆 /points [Имя ±N|reset] — очки доминации (100 = полный контроль сюжета, «игрушка на поводке»); /relations [Имя] — таблица симпатии 0–100 и статусов 0–7',
@@ -169,6 +170,7 @@ const COMMAND_SECTION = {
   '/background': 'char', '/bg': 'char', '/фон': 'char', '/cast': 'char',
   '/genscenario': 'char', '/genscen': 'char', '/общийсценарий': 'char', '/задача': 'char',
   '/genstep': 'char', '/gensim': 'char', '/genevent': 'char', '/gennext': 'char', '/событие': 'char', '/продвинуть': 'char', '/симуляция': 'char', '/genblindreply': 'char',
+  '/gensay': 'char', '/genreply': 'char', '/ответитьза': 'char', '/заперса': 'char', '/отимени': 'char',
   '/genauto': 'char', '/автособытия': 'char',
   '/encounter': 'char', '/enc': 'char', '/встреча': 'char', '/генвстреча': 'char', '/encounters': 'char', '/встречи': 'char',
   '/points': 'char', '/баллы': 'char', '/очки': 'char', '/relations': 'char', '/симпатия': 'char', '/matrix': 'char', '/матрица': 'char',
@@ -247,6 +249,7 @@ const GENERAL_ROSTER_CMDS = new Set([
   '/genblind', '/gensight', '/невидит', '/скрытьигрока',
   '/gensee', '/видит', '/показатигрока', '/genstatus', '/статус',
   '/genstep', '/gensim', '/genevent', '/gennext', '/событие', '/продвинуть', '/симуляция', '/genblindreply',
+  '/gensay', '/genreply', '/ответитьза', '/заперса', '/отимени',
   '/genauto', '/автособытия',
   '/create', '/gencreate', '/создать', '/персонаж',
   '/background', '/bg', '/фон', '/cast',
@@ -451,8 +454,15 @@ function deriveButtons({ section = 'main', text = '', state = {}, extraButtons =
     const candidates = (Array.isArray(state.generalCandidates) ? state.generalCandidates : [])
       .filter(n => !participants.includes(n));
     const has = (list, n) => list.some(x => String(x).toLowerCase() === String(n).toLowerCase());
+    const speakerButtons = [];
+    for (const n of [...(state.generalEventChars || []), ...(state.generalCreated || []), ...participants]) {
+      if (!n || speakerButtons.some(b => b.cmd.toLowerCase() === ('/gensay ' + n).toLowerCase())) continue;
+      speakerButtons.push({ label: '💬 ' + n, cmd: '/gensay ' + n });
+      if (speakerButtons.length >= 3) break;
+    }
     const buttons = [
       { label: '👥 Участники', cmd: '/general' },
+      ...speakerButtons,
       ...participants.slice(0, 2).map(n => ({
         label: (has(blind, n) ? '🙈 ' : has(active, n) ? '🗣 ' : '👀 ') + n,
         cmd: '/genstatus ' + n,
@@ -468,7 +478,7 @@ function deriveButtons({ section = 'main', text = '', state = {}, extraButtons =
       { label: '🏙️ К Городу', cmd: '/city' },
       { label: '🔄 Меню', cmd: '/menu' },
     ];
-    return dedupeButtons(buttons).slice(0, 13);
+    return dedupeButtons(buttons).slice(0, 16);
   }
   if (mode === 'character') {
     const buttons = [
@@ -509,7 +519,7 @@ function deriveButtons({ section = 'main', text = '', state = {}, extraButtons =
   return dedupeButtons(buttons).slice(0, 10);
 }
 function telegramKeyboard(flatButtons, chatState) {
-  const items = flatButtons.slice(0, chatState?.mode === 'general' ? 13 : 10);
+  const items = flatButtons.slice(0, chatState?.mode === 'general' ? 16 : 10);
   const registry = []; const rows = [];
   for (let i = 0; i < items.length; i += 2) {
     const row = [];
@@ -613,7 +623,7 @@ function respondLocally(commandText, st) {
             ? { text: '📍 Перемещение персонажей и игрока (/move Имя → Локация) работает в открытой вкладке моста.', section: 'char' }
           : ['/sms', '/смс', '/сообщение'].includes(cmd)
             ? { text: '📱 Личные СМС тому, кто не рядом (/sms Имя <текст>), работают в открытой вкладке моста.', section: 'char' }
-          : { text: `👥 <b>Общий чат</b>\n${generalRosterLine(st)}\nНапишите свободно — ответит активный по очереди, или @Имя, чтобы обратиться лично. /genadd Имя — добавить, /genremove Имя — убрать, /genactive / /genpassive / /genblind / /gensee / /genstatus — статусы (🙈 видит только сценарий). /genscenario — сценарий, /genstep — следующее событие, /genauto on|off — авто-симуляция, /move Имя → Локация, /locs — кто где, /sms Имя <текст> — личное сообщение не рядом, /encounter — встречи (/encounters — список), /background — фоновые, /create Имя — создать персонажа.`, section: 'char', isHtml: true };
+          : { text: `👥 <b>Общий чат</b>\n${generalRosterLine(st)}\nНапишите свободно — ответит активный по очереди, или @Имя, чтобы обратиться лично. /genadd Имя — добавить, /genremove Имя — убрать, /genactive / /genpassive / /genblind / /gensee / /genstatus — статусы (🙈 видит только сценарий). /genscenario — сценарий, /genstep — следующее событие, /gensay Имя — дать ход персонажу, /genauto on|off — авто-симуляция, /move Имя → Локация, /locs — кто где, /sms Имя <текст> — личное сообщение не рядом, /encounter — встречи (/encounters — список), /background — фоновые, /create Имя — создать персонажа.`, section: 'char', isHtml: true };
     }
     const who = pick(generalActiveNames(st));
     const line = who === 'Кира'
@@ -835,6 +845,8 @@ export class BridgeHub {
         if (Array.isArray(statePatch.generalActive)) st.generalActive = statePatch.generalActive.slice(0, 8);
         if (Array.isArray(statePatch.generalBlind)) st.generalBlind = statePatch.generalBlind.slice(0, 8);
         if (Array.isArray(statePatch.generalEventLog)) st.generalEventLog = statePatch.generalEventLog.slice(-12);
+        if (Array.isArray(statePatch.generalCreated)) st.generalCreated = statePatch.generalCreated.slice(0, 8);
+        if (Array.isArray(statePatch.generalEventChars)) st.generalEventChars = statePatch.generalEventChars.slice(0, 4);
         if (typeof statePatch.generalAuto === 'boolean') st.generalAuto = statePatch.generalAuto;
         if (typeof statePatch.generalAutoMinutes === 'number') st.generalAutoMinutes = statePatch.generalAutoMinutes;
         if (typeof statePatch.generalLastEventAt === 'number') st.generalLastEventAt = statePatch.generalLastEventAt;
@@ -859,13 +871,14 @@ export class BridgeHub {
       st.lastActivity = Date.now();
       if (job || st.mode === 'character' || st.mode === 'general') st.lastSpeaker = 'ai';
       const flat = (Array.isArray(buttons) && buttons.length)
-        ? buttons.slice(0, 10).map(b => ({ label: String(b.label || '').slice(0, 58), cmd: String(b.cmd || '').slice(0, 180) }))
+        ? buttons.slice(0, st.mode === 'general' ? 16 : 10).map(b => ({ label: String(b.label || '').slice(0, 58), cmd: String(b.cmd || '').slice(0, 180) }))
         : deriveButtons({
           section: finalSection, text, mode: st.mode, character: st.character,
           state: st.mode === 'scenario'
             ? { stage: st.scenario?.stage || 'scenario', participants: st.scenario?.participants || [], candidates: scenarioCandidates(st) }
             : st.mode === 'general'
-              ? { generalParticipants: st.generalParticipants, generalActive: generalActiveNames(st), generalCandidates: generalCandidates(st), generalBlind: st.generalBlind }
+              ? { generalParticipants: st.generalParticipants, generalActive: generalActiveNames(st), generalCandidates: generalCandidates(st), generalBlind: st.generalBlind,
+                  generalCreated: st.generalCreated, generalEventChars: st.generalEventChars }
               : { locations: st.mode === 'character' ? [] : st.openPlaces, people: st.mode === 'character' ? [] : st.knownPeople, place: st.place },
         });
       let promptId = 0;
@@ -876,7 +889,8 @@ export class BridgeHub {
         const keys = Object.keys(st.promptLog).map(Number).sort((a, b) => a - b);
         for (const k of keys.slice(0, -20)) delete st.promptLog[k];
       }
-      const finalFlat = promptId ? [...flat.slice(0, 9), { label: '🔍 Промт', cmd: 'p:' + promptId }] : flat;
+      const maxFlat = st.mode === 'general' ? 16 : 10;
+      const finalFlat = promptId ? [...flat.slice(0, maxFlat - 1), { label: '🔍 Промт', cmd: 'p:' + promptId }] : flat;
       const sourceUserId = job?.userMessageId || userMessageId || (!job && st.lastUserMessageId) || null;
       return {
         finalSection, flat: finalFlat,
@@ -947,7 +961,8 @@ export class BridgeHub {
         section: st.mode === 'scenario' ? 'scenario' : st.mode === 'character' ? 'char' : detectSection(text, '', st.section),
         kind, ts: Date.now(), placeholderId: null, userMessageId, resetScope, start, scenario,
         general: general || ((mode || st.mode) === 'general'
-          ? { participants: generalActiveNames(st).concat(generalPassiveNames(st)), active: generalActiveNames(st), blind: (st.generalBlind || []).slice() } : null),
+          ? { participants: generalActiveNames(st).concat(generalPassiveNames(st)), active: generalActiveNames(st), blind: (st.generalBlind || []).slice(),
+              created: (st.generalCreated || []).slice(), eventChars: (st.generalEventChars || []).slice() } : null),
     };
     const placeholder = await tg(this.env.BOT_TOKEN, 'sendMessage', {
       chat_id: chatId, text: kind === 'image' ? '⏳ Фото генерируется…' : kind === 'genevent' ? '⏳ Событие по сценарию…' : (kind === 'proactive' || kind === 'greeting') ? '⏳ Пишет…' : '⏳ Город отвечает…', disable_web_page_preview: true,
@@ -1597,6 +1612,7 @@ export default {
         { command: 'sms', description: 'Личное сообщение тому, кто не рядом' },
         { command: 'background', description: 'Фоновые персонажи общего чата' },
         { command: 'create', description: 'Создать персонажа из фонового состава' },
+        { command: 'gensay', description: 'Дать ход конкретному персонажу: /gensay Имя' },
         { command: 'genscenario', description: 'Сценарий/задача для общего чата' },
         { command: 'scenario', description: 'Сценарный режим: сценарий → участники → ход' },
         { command: 'city', description: 'Вернуться к «Городу»' },

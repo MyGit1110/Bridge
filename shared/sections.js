@@ -155,6 +155,7 @@ export const HELP_TEXT = [
   '🎭 /background [Имя] — фоновый состав; /create Имя [| био] — сгенерировать персонажа из био с таблицей параметров, типажем и фетишами и добавить в общий чат',
   '📜 /genscenario [текст|auto|clear] — сценарий/задача для общего чата перед началом',
   '⚡ /genstep [направление] — генератор событий: продвинуть сценарий на шаг; /genauto on|off [мин] — авто-симуляция',
+  '💬 /gensay Имя [текст] — дать конкретному персонажу (в т.ч. созданному через /create) ответить сейчас; кнопка «💬 Имя»',
   '📍 Локации и связь: /move Имя → Локация — переместить, /locs — кто где, /sms Имя <текст> — личное сообщение тому, кто не рядом (другие не видят)',
   '✨ /encounter [Имя] [кому] — встреча с постоянным персонажем или сюжетом из /encounters; они появляются в любом сюжете сами, не обязательно игроку.',
   '🏆 /points [Имя ±N|reset] — очки доминации (100 = полный контроль сюжета); /relations [Имя] — симпатия 0–100 и статусы 0–7',
@@ -178,6 +179,7 @@ const COMMAND_SECTION = {
   '/background': 'char', '/bg': 'char', '/фон': 'char', '/cast': 'char',
   '/genscenario': 'char', '/genscen': 'char', '/общийсценарий': 'char', '/задача': 'char',
   '/genstep': 'char', '/gensim': 'char', '/genevent': 'char', '/gennext': 'char', '/событие': 'char', '/продвинуть': 'char', '/симуляция': 'char', '/genblindreply': 'char',
+  '/gensay': 'char', '/genreply': 'char', '/ответитьза': 'char', '/заперса': 'char', '/отимени': 'char',
   '/genauto': 'char', '/автособытия': 'char',
   '/sms': 'char', '/смс': 'char', '/сообщение': 'char',
   '/move': 'char', '/переместить': 'char', '/локация': 'char', '/gochar': 'char',
@@ -312,8 +314,15 @@ export function deriveButtons({ section = 'main', text = '', state = {}, extraBu
     const candidates = (Array.isArray(state.generalCandidates) ? state.generalCandidates : [])
       .filter(n => !participants.includes(n));
     const has = (list, n) => list.some(x => String(x).toLowerCase() === String(n).toLowerCase());
+    const speakerButtons = [];
+    for (const n of [...(state.generalEventChars || []), ...(state.generalCreated || []), ...participants]) {
+      if (!n || speakerButtons.some(b => b.cmd.toLowerCase() === ('/gensay ' + n).toLowerCase())) continue;
+      speakerButtons.push({ label: '💬 ' + n, cmd: '/gensay ' + n });
+      if (speakerButtons.length >= 3) break;
+    }
     const buttons = [
       { label: '👥 Участники', cmd: '/general' },
+      ...speakerButtons,
       ...participants.slice(0, 2).map(n => ({
         label: (has(blind, n) ? '🙈 ' : has(active, n) ? '🗣 ' : '👀 ') + n,
         cmd: '/genstatus ' + n,
@@ -329,7 +338,7 @@ export function deriveButtons({ section = 'main', text = '', state = {}, extraBu
       { label: '🏙️ К Городу', cmd: '/city' },
       { label: '🔄 Меню', cmd: '/menu' },
     ];
-    return dedupeButtons(buttons).slice(0, 13);
+    return dedupeButtons(buttons).slice(0, 16);
   }
   if (mode === 'character') {
     const buttons = [
