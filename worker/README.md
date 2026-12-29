@@ -3,7 +3,10 @@
 Вся логика воркера — **один файл `worker.js`** (+ `wrangler.toml` с кроном раз в 5 минут).
 
 ## 1. Бот и секреты
-`@BotFather` → `/newbot`, получите `BOT_TOKEN`. В папке `src/`:
+`@BotFather` → `/newbot`, получите `BOT_TOKEN`. Имя воркера в `wrangler.toml` — `bridge`
+(совпадает с `https://bridge.4y7qrgvdc.workers.dev`), миграция использует
+`new_sqlite_classes` — на бесплатном тарифе Cloudflare Durable Objects создаются только так
+(`new_classes` даёт ошибку 10097).
 ```bash
 npx wrangler login
 npx wrangler secret put BOT_TOKEN
