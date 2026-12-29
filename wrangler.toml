@@ -1,5 +1,5 @@
 name = "bridge"
-main = "src/worker/worker.js"
+main = "worker/worker.js"
 compatibility_date = "2025-04-01"
 
 [durable_objects]
