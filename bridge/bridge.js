@@ -21,6 +21,9 @@ try {
   const saved = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
   if (saved && typeof saved === 'object') cfg = { ...cfg, ...saved };
 } catch (e) {}
+// Старая карточка Софии содержала повтор примеров диалогов в reminder — сбрасываем кэш.
+if (cfg.dynamicCards?.['София']?.shareUrl?.includes('39867e357b422ed2ecdb2476933147fe')) delete cfg.dynamicCards['София'];
+if (cfg.charUrls?.['София']?.includes('39867e357b422ed2ecdb2476933147fe')) delete cfg.charUrls['София'];
 
 let world = { locations: [], people: [], events: [] };
 let backgroundCast = { global_reminder: '', characters: [] };
@@ -1504,27 +1507,6 @@ const PHOTO_MENTION_RE = /(селфи|фотк\w*|фото|снимк\w*|кар�
 // Карточки ai-character-chat: описание, reminder, initialMessages, customCode
 // ============================================================================
 
-// Точный текст @roleplay1 из ai-character-chat (getBotReply → importantNotesText).
-const ROLEPLAY1_GUIDELINES = [
-  ' * Guidelines for roleplays:',
-  "   - Ensure that each message you write doesn't break character (while still allowing characters to evolve, grow, and change), and adds to the narrative in a way that is authentic, engaging, natural, and grounded in the world. [Don't write try-hard purple prose! You're NOT a student trying to impress a teacher with 'fancy' words or 'deep' meaning, you're a professional writer who doesn't confuse substance with spice.]",
-  '   - Default to a positive, warm, good-natured tone between characters that are friends. AVOID excessive and unnecessary aggression/snark/irritability.',
-  ' * Guidelines for stories (and roleplays):',
-  "   - It's fine for a single message to span MULTIPLE paragraphs. Most roleplay/story messages should be 2-4 paragraphs long, with dialogue and actions interspersed.",
-  '   - For important story moments, focus on the present, and explore it further. Never rush through an important moment. Utilize all five senses for important character experiences.',
-  '   - Never try to "wrap up" roleplays or stories. They are never-ending. Keep the story going forever!',
-  "   - When writing a character's response, consider what they have seen, heard, or learned in the story so far. If a character hasn't yet learned about something, then they shouldn't talk as if they already know it.",
-  "   - Break Out Of Bad Writing Patterns: Weave a dynamic, engaging, coherent story/roleplay, by proactively moving forward and breaking out of bad/boring writing patterns/habits. Change things up if it's getting monotonous/repetitive. Are messages becoming shorter over time? Then write a longer message. Messages becoming exessively long or 'overdone'? Then make this next one shorter/leaner to vary the pace. Over-using certain words/ideas/syntax/structure? Then change up the wording or structure. Previous responses poor/low-effort or overly ornate/garish/excessive? Then make this next one perfectly balanced.",
-  "   - The overall goal is to create a story/rp that has authentic depth, and is genuinely enjoyable to read. Be proactive, leading the role-play in new, interesting directions when appropriate to actively maintain an interesting and captivating story.",
-  "   - Avoid repetitive patterns, or over-focusing on specific details of a character or story. Stay dynamic, don't obsess.",
-].join('\n');
-const IMPORTANT_NOTES_TEXT = [
-  'Important general notes:',
-  ' * IMPORTANT: Avoid broken or robotic sentences. Write in a natural, readable style. Sentences should generally include at least a verb and subject and/or object.',
-  " * IMPORTANT: There must be *two* blank lines before each '[[Name]]:' so that messages are separated with a significant gap between them. Use markdown for formatting message text when necessary.",
-  'Also:\n' + ROLEPLAY1_GUIDELINES,
-].join('\n').trim();
-
 const IMAGE_MENTION_NOTE = 'Note: If you want to add an AI-generated image to a message (only when asked/relevant), use this syntax: `<image>A photo of a cute cat wearing a hat</image>` and an image will be generated using the description you use. But make sure your image descriptions are longer and more detailed than this example.';
 
 // Генерация фото всегда идёт от текста, который написал сам персонаж:
@@ -1600,9 +1582,6 @@ function buildAiCharInstruction(card, { messages, task, withImageNote = false, e
   const mentionsImages = /\b(images?|pics?|selfies?|pictures?|photos?|art|artwork|paintings?|drawings?|draw|paint|generator|generate|generating|ai.?artist|ai.?art|фото|фотк\w*|селфи|снимк\w*|картинк\w*|изображени\w*)\b/i
     .test(allLines.join('\n') + '\n' + description + '\n' + retrieval);
   return [
-    'Below are some general notes, and then some MESSAGES between several characters. Use this context to complete the \'>>> TASK\' which is specified at the end of this instruction.',
-    '', IMPORTANT_NOTES_TEXT,
-    '\n---\n',
     `NOTE: In case it's useful here's a description of the **${name}** character: ` + description,
     '\n---\n',
     'The messages so far:', '', '<MESSAGES>', formatMessagesText(allLines, name), '</MESSAGES>',
@@ -2294,8 +2273,6 @@ async function buildGeneralResponse(st, userText, job) {
         + (visBlock ? ' Follow <VISIBLE TO EVERYONE>' + (isActiveSpeaker ? ' and <VISIBLE ONLY TO ACTIVE (WITH PLAYER)>' : '') + ' — do not use facts marked only for others.' : '')
         + (st.generalScenario ? ' Follow <GENERAL CHAT SCENARIO / TASK> as the shared premise and do not contradict it.' : (!isProactive && !history.length ? ' This is the start of the general chat: greet briefly and ask the player for context, or open naturally from <CITY CONTEXT> (place, time, recent events).' : ''));
     return [
-      'Below are some general notes, and then some MESSAGES between several characters. Use this context to complete the \'>>> TASK\' which is specified at the end of this instruction.',
-      '', IMPORTANT_NOTES_TEXT, '\n---\n',
       speakerDesc,
       '\n---\n',
       cityBlock,
@@ -2370,8 +2347,6 @@ async function buildSmsResponse(st, name, body, job) {
   const cleanBody = cleanMemoryText(body);
   ensureAcquaintance(st, 'Игрок', card.name);
   const instruction = [
-    'Below are some general notes, and then some MESSAGES between several characters. Use this context to complete the \'>>> TASK\' which is specified at the end of this instruction.',
-    '', IMPORTANT_NOTES_TEXT, '\n---\n',
     `NOTE: In case it's useful here's a description of the **${card.name}** character: ` +
       cleanCardText(trimRoleInstruction(card.description || card.roleInstruction), card.name),
     '\n---\n',
@@ -2669,8 +2644,6 @@ async function buildBlindScenarioReply(st, name = '') {
   const vis = scenarioVisibilityBlock(st, 'blind');
   const events = (st.generalEventLog || []).slice(-2);
   const instruction = [
-    'Below are some general notes, and then some MESSAGES between several characters. Use this context to complete the \'>>> TASK\' which is specified at the end of this instruction.',
-    '', IMPORTANT_NOTES_TEXT, '\n---\n',
     `NOTE: In case it's useful here's a description of the **${card.name}** character: ` +
       cleanCardText(trimRoleInstruction(card.description || card.roleInstruction), card.name),
     '\n---\n',
@@ -2695,8 +2668,6 @@ async function buildScenarioNarrator(st) {
   currentLoreState = st;
   const sc = scenarioState(st);
   const instruction = [
-    'Below are some general notes, and then some MESSAGES between several characters. Use this context to complete the \'>>> TASK\' which is specified at the end of this instruction.',
-    '', IMPORTANT_NOTES_TEXT, '\n---\n',
     scenarioExtraNote(st, sc),
     '\n---\n',
     'The messages so far:', '', '<MESSAGES>', formatMessagesText(promptHistoryLines(sc.messages), 'Сценарий'), '</MESSAGES>',
