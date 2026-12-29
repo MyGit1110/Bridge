@@ -1145,12 +1145,18 @@ export class BridgeHub {
     };
 
     if (cmd === '/scenreset') {
+      const offline = await this.withState(() => Date.now() - (this._data.lastBridgePoll || 0) > BRIDGE_OFFLINE_MS);
       await this.withState(() => {
         const s = this.chat(chatId);
         s.mode = 'scenario'; s.section = 'scenario'; s.lastActivity = Date.now();
-        s.scenario = { text: '', rules: '', participants: [], active: [], activeIdx: 0, stage: 'scenario', messages: [], beats: [], summary: '', sinceSummary: 0, page: 0, place: s.place };
+        s.scenario = { text: '', rules: '', participants: [], active: [], activeIdx: 0, stage: 'scenario', messages: [], beats: [], summary: '', summaries: [], sinceSummary: 0, page: 0, place: s.place };
+        s.history = []; s.messageMemory = {}; s.userMessageMemory = {}; s.promptLog = {};
+        s.generalScenario = ''; s.generalScenarioRules = ''; s.generalScenarioBrief = '';
+        s.generalMessages = []; s.generalLocs = []; s.generalEventLog = []; s.generalSceneSummary = '';
+        s.scenarioChars = [];
       });
-      return replyStatus();
+      if (offline) return replyStatus('🎬 Сценарная память очищена (локальный режим воркера).');
+      return this.enqueue(chatId, '/scenreset', { mode: 'scenario', character: '', kind: 'reset', resetScope: 'scenario', userMessageId: null });
     }
     if (cmd === '/scenario' || cmd === '/сценарий' || cmd === '/scene') {
       const sub = arg.trim();

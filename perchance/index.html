@@ -106,7 +106,9 @@
     <div class="row" style="margin-top:10px;">
       <div><label for="charUrlInput">Динамическая загрузка персонажа (share-ссылка ai-character-chat с ?data=...gz)</label><input id="charUrlInput" type="text" placeholder="https://perchance.org/ai-character-chat?data=София~...gz"></div>
       <button id="loadCharBtn">Подтянуть перса</button>
+      <button id="openCatalogBtn" class="ghost" title="🌐 Каталог персонажей: GitHub (NSFW-база), Chub и встроенные Perchance — поиск с превью и перенос в чат. Команда: /catalog">🌐 каталог персов</button>
     </div>
+    <div class="hint" style="margin-top:4px;">🌐 Каталог загружает списки, превью и карточки с <code>api.github.com</code> / <code>raw.githubusercontent.com</code>, <code>ro.chub.ai</code> / <code>gateway.chub.ai</code> и <code>user.uploads.dev</code> (через прокси Perchance) и добавляет выбранного персонажа в этот генератор; поиск по GitHub фильтруется локально в браузере, запрос на GitHub не отправляется. Подробное пояснение есть внутри окна каталога.</div>
     <div class="row" style="margin-top:10px;">
       <div><label for="kiraUrlInput">Кира · ссылка на карточку</label><input id="kiraUrlInput" type="text" placeholder="https://perchance.org/ai-character-chat?data=Кира~67c629418d9fdbd3121642145f557651.gz"></div>
       <button id="kiraRefreshBtn" class="ghost">🔄 Обновить Киру</button>
@@ -187,7 +189,7 @@
           <br><code>/image &lt;описание&gt;</code> <code>/photo</code> <code>/del</code> <code>/new</code> <code>/lore</code> <code>/refreshchar</code> <code>/loadchar</code> <code>/view</code> <code>/initiative</code> <code>/proactiveinfo</code>
           <br><code>/scenario [текст|auto]</code> <code>/scenrules [текст|auto|clear]</code> <code>/scenadd &lt;любое имя&gt;</code> <code>/scenstart</code> <code>/scennext</code> <code>/scenrun</code> <code>/scenreply</code> <code>/scenmulti</code> <code>/scenstatus Имя</code> <code>/scensummary</code> <code>/scenreset</code>
           <br><code>/points Имя ±N | reset</code> <code>/relations Имя</code> <code>/stats Имя</code> <code>/encounters</code> <code>/encounter Имя кому</code> <code>/genstep</code>
-          <br><code>/story &lt;направление&gt;</code> <code>/side Имя1, Имя2 | тема</code> <code>/sidesay Имя текст</code> <code>/sidejoin Имя</code> <code>/sideleave Имя</code> <code>/sideend</code>
+          <br><code>/story &lt;направление&gt;</code> <code>/side Имя1, Имя2 | тема</code> <code>/sidesay Имя текст</code> <code>/sidejoin Имя</code> <code>/sideleave Имя</code> <code>/sideend</code> <code>/catalog</code> (запрос)
         </div>
       </div>
     </div>
@@ -223,6 +225,7 @@
     <div class="row">
       <div style="flex:1 1 240px;"><label for="libSearchInput">Поиск по имени, роли, описанию</label><input id="libSearchInput" type="text" placeholder="Имя или роль…"></div>
       <span id="libCountEl" class="hint" style="margin:0; align-self:center;"></span>
+      <button id="libCatalogBtn" class="ghost" title="🌐 Каталог персонажей (GitHub / Chub / Perchance)">🌐 каталог</button>
     </div>
     <div id="libListEl" class="chips" style="max-height:240px; overflow-y:auto; margin-top:10px;"></div>
     <div class="hint">Кнопка «➕ В чат» создаёт персонажа по библиотечной карточке (как <code>/newchar</code> в базовом генераторе) и добавляет его в общий чат с кнопкой ответа.</div>
@@ -257,4 +260,5 @@
   </div>
 </div>
 
-<script type="module" src="src/bridge/bridge.js?v=twostep2"></script>
+<script type="module" src="src/bridge/bridge.js?v=mem1"></script>
+<script src="src/catalog/gh-catalog.js?v=mem1"></script>
