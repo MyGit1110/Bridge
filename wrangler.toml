@@ -1,5 +1,5 @@
-name = "gorod-telegram-bridge"
-main = "worker/worker.js"
+name = "bridge"
+main = "src/worker/worker.js"
 compatibility_date = "2025-04-01"
 
 [durable_objects]
@@ -9,7 +9,7 @@ bindings = [
 
 [[migrations]]
 tag = "v1"
-new_classes = ["BridgeHub"]
+new_sqlite_classes = ["BridgeHub"]
 
 [triggers]
 crons = ["*/5 * * * *"]
