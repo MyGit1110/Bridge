@@ -106,7 +106,15 @@ const pairKeyOf = (a, b) => {
   const x = keyOf(a), y = keyOf(b);
   return !x || !y || x === y ? '' : (x < y ? x + '|' + y : y + '|' + x);
 };
-const rnd10 = () => 1 + Math.floor(Math.random() * 10);
+const weighted = (min, weights) => {
+  let r = Math.random() * weights.reduce((a, b) => a + b, 0);
+  for (let i = 0; i < weights.length; i++) { r -= weights[i]; if (r < 0) return min + i; }
+  return min + weights.length - 1;
+};
+// Смещение к середине: крайние значения (0/1 и 9/10) выпадают редко, 10 для похоти/похуя ~1%.
+const rnd10 = () => weighted(1, [1, 3, 7, 14, 20, 20, 14, 9, 5, 1]);
+const rnd0_10 = () => weighted(0, [1, 1, 3, 7, 14, 20, 20, 15, 10, 6, 3]);
+const rnd5 = () => weighted(1, [2, 12, 24, 12, 2]);
 const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
 const round1 = n => Math.round(Number(n) * 10) / 10;
 const hasWord = (text, re) => re.test(String(text || ''));
@@ -173,13 +181,13 @@ export function createPointsEngine(getCtx) {
     if (!st.charStats[k]) {
       st.charStats[k] = {
         mood: 5,
-        lust: Number(preset?.lust ?? rnd10()),
-        openness: Number(preset?.openness ?? rnd10()),
+        lust: Number(preset?.lust ?? rnd0_10()),
+        openness: Number(preset?.openness ?? rnd0_10()),
         karma: Number(preset?.karma ?? rnd10()),
         indifference: Number(preset?.indifference ?? rnd10()),
-        desire: Number(preset?.desire ?? rnd10()),
-        jealousy: Number(preset?.jealousy ?? (1 + Math.floor(Math.random() * 5))),
-        initiative: Number(preset?.initiative ?? (1 + Math.floor(Math.random() * 5))),
+        desire: Number(preset?.desire ?? rnd0_10()),
+        jealousy: Number(preset?.jealousy ?? rnd5()),
+        initiative: Number(preset?.initiative ?? rnd5()),
         lastActiveTick: st.statsTick,
       };
     }
@@ -190,8 +198,8 @@ export function createPointsEngine(getCtx) {
     s.karma = clamp(Number(s.karma ?? 5), 1, 10);
     s.indifference = clamp(Number(s.indifference ?? 5), 1, 10);
     s.desire = clamp(Number(s.desire ?? 5), 0, 10);
-    s.jealousy = clamp(Math.round(Number(s.jealousy ?? (1 + Math.floor(Math.random() * 5)))), 1, 5);
-    s.initiative = clamp(Math.round(Number(s.initiative ?? (1 + Math.floor(Math.random() * 5)))), 1, 5);
+    s.jealousy = clamp(Math.round(Number(s.jealousy ?? rnd5())), 1, 5);
+    s.initiative = clamp(Math.round(Number(s.initiative ?? rnd5())), 1, 5);
     if (preset && !s.presetApplied) {
       for (const field of ['lust', 'openness', 'karma', 'indifference', 'jealousy', 'initiative']) {
         if (Number.isFinite(Number(preset[field]))) s[field] = clamp(Number(preset[field]), STAT_MIN[field] ?? 0, STAT_FIELDS.find(([k]) => k === field)?.[2] || 10);

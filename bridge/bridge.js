@@ -897,20 +897,37 @@ function findEncounter(name) {
   if (!q) return null;
   return (encounterCast.characters || []).find(c => c.name.toLowerCase() === q) || null;
 }
-function encounterBlock(st, { compact = false } = {}) {
+function encounterBlock(st) {
   const list = encounterCast.characters || [];
   if (!list.length) return '';
   const roster = (st?.generalParticipants || st?.scenario?.participants || []).slice(0, 5).join(', ') || 'участники сцены';
-  const lines = list.map(c => compact
-    ? `- ${c.name}${c.kind === 'scenario' ? ' [сюжет/сценарий]' : ''} (${c.role}): ${String(c.hook || '').length > 190 ? String(c.hook).slice(0, 187).trim() + '…' : c.hook}`
-    : `- ${c.name}${c.kind === 'scenario' ? ' [сюжет/сценарий]' : ''} (${c.role}): ${c.look}. Места: ${(c.places || []).join('; ')}. ${c.hook}. Речь: ${c.voice}`);
   return [
     '<ENCOUNTERS / постоянные персонажи сюжета>',
     encounterCast.rule,
-    ...lines,
+    ...list.map(c => `- ${c.name}${c.kind === 'scenario' ? ' [сюжет/сценарий]' : ''}${CARD_FILE_BY_NAME[c.name.toLowerCase()] ? ' [точная карточка]' : ''}`),
     `Участники сейчас: ${roster}. Встреча может случиться с одним или несколькими из них — не обязательно с игроком.`,
     '</ENCOUNTERS>',
   ].filter(Boolean).join('\n');
+}
+async function exactEncounterCardBlock(st, eventLines, speakerName) {
+  const text = (eventLines || []).join('\n');
+  const names = [];
+  for (const c of encounterCast.characters || []) {
+    if (!CARD_FILE_BY_NAME[c.name.toLowerCase()]) continue;
+    if (speakerName && c.name.toLowerCase() === speakerName.toLowerCase()) continue;
+    if (names.some(n => n.toLowerCase() === c.name.toLowerCase())) continue;
+    if (new RegExp(escapeRe(c.name), 'i').test(text)) names.push(c.name);
+  }
+  const blocks = [];
+  for (const name of names.slice(0, 2)) {
+    const card = await getCharacter(name);
+    if (!card || card.name.toLowerCase() !== name.toLowerCase()) continue;
+    const desc = cleanCardText(trimRoleInstruction(card.description || card.roleInstruction), card.name);
+    if (desc) blocks.push(`NOTE: In case it's useful here's a description of the **${card.name}** character: ${desc}`);
+    const rem = cleanCardText(card.reminderMessage, card.name);
+    if (rem && !desc.includes(rem.slice(0, 60))) blocks.push(`REMINDER for writing ${card.name}'s messages: "${rem}"`);
+  }
+  return blocks.join('\n---\n');
 }
 function pickEncounterTargets(st, count = 1) {
   const pool = (st?.generalParticipants?.length ? st.generalParticipants : (st?.scenario?.participants || []))
@@ -946,9 +963,14 @@ function triggerEncounter(st, { forceName = '', forceTarget = '', announce = fal
   const c = cast[Math.floor(Math.random() * cast.length)];
   const targets = String(forceTarget || '').trim() || pickEncounterTargets(st, Math.random() < 0.35 ? 2 : 1).join(' и ');
   const place = st.place || (c.places || [])[Math.floor(Math.random() * (c.places || []).length)] || 'город';
-  const ev = c.kind === 'scenario'
-    ? `Встреча · ${place}: в текущий сюжет вторгается «${c.name}» (${c.role}) — ${c.hook}. Затрагивает: ${targets}. ${c.name} приходит сам по ходу событий, не по вызову игрока; не пиши реплик ни за игрока, ни за ${targets}, веди это как поворот сцены.`
-    : `Встреча · ${place}: нежданно пересекаются пути — ${c.name} (${c.role}) и ${targets}. Внешность: ${c.look}. Поведение: ${c.hook}. ${c.name} появляется по ходу сюжета, не по вызову игрока, и может вступить в разговор с кем-то из присутствующих или просто наблюдать.`;
+  const exactCard = !!CARD_FILE_BY_NAME[c.name.toLowerCase()];
+  const ev = exactCard
+    ? (c.kind === 'scenario'
+      ? `Встреча · ${place}: в текущий сюжет вторгается «${c.name}». Затрагивает: ${targets}. ${c.name} приходит сам по ходу событий, не по вызову игрока; не пиши реплик ни за игрока, ни за ${targets}, веди это как поворот сцены.`
+      : `Встреча · ${place}: нежданно пересекаются пути — ${c.name} и ${targets}. ${c.name} появляется по ходу сюжета, не по вызову игрока, и может вступить в разговор с кем-то из присутствующих или просто наблюдать.`)
+    : (c.kind === 'scenario'
+      ? `Встреча · ${place}: в текущий сюжет вторгается «${c.name}» (${c.role}) — ${c.hook}. Затрагивает: ${targets}. ${c.name} приходит сам по ходу событий, не по вызову игрока; не пиши реплик ни за игрока, ни за ${targets}, веди это как поворот сцены.`
+      : `Встреча · ${place}: нежданно пересекаются пути — ${c.name} (${c.role}) и ${targets}. Внешность: ${c.look}. Поведение: ${c.hook}. ${c.name} появляется по ходу сюжета, не по вызову игрока, и может вступить в разговор с кем-то из присутствующих или просто наблюдать.`);
   const clean = registerEncounterEvent(st, ev);
   if (announce && Array.isArray(st.generalParticipants) && !st.generalParticipants.some(p => p.toLowerCase() === c.name.toLowerCase()) && st.generalParticipants.length < 8) {
     st.generalParticipants.push(c.name);
@@ -957,7 +979,7 @@ function triggerEncounter(st, { forceName = '', forceTarget = '', announce = fal
   }
   return clean;
 }
-function maybeEncounter(st, { chance = 0.22, cooldownMs = 90000, announce = false, mode = 'general' } = {}) {
+function maybeEncounter(st, { chance = 0.03, cooldownMs = 90000, announce = false, mode = 'general' } = {}) {
   if (!st || !encounterCast.characters?.length) return '';
   const now = Date.now();
   if (now - (st.lastEncounterAt || 0) < cooldownMs) return '';
@@ -1392,7 +1414,7 @@ async function narrate(st, userText, ctx, { short = false } = {}) {
     const extra = relevant.length
       ? '<ПЕРСОНЫ В ХОДЕ>\n' + relevant.map(p => `- ${p.name} — ${p.role || 'житель'}; ${p.trait || ''}; встречи: ${p.meet || ''}`).join('\n') + '\n</ПЕРСОНЫ В ХОДЕ>\n'
       : '';
-    maybeEncounter(st, { chance: 0.15 });
+    maybeEncounter(st, { chance: 0.03 });
     const extraAll = extra.trim() ? extra.trim() + '\n' : '';
     const build = () => staticPrefix(st, history) + '\n' + stateBlock(st, userText, ctx, extraAll)
       + (short ? 'Ответ Города (одно-два коротких предложения, без вопросов):' : 'Ответ Города (2–3 предложения):');
@@ -2241,6 +2263,10 @@ async function buildGeneralResponse(st, userText, job) {
     ? (String(userText).replace(/^\/(image|photo|img|фото|картинка)\s*/i, '').trim() || 'пришли селфи')
     : userText;
   const needTag = isImage || (!isProactive && PHOTO_MENTION_RE.test(userText));
+  const eventLines = (st.generalEventLog || []).length
+    ? st.generalEventLog.slice(-2).map(e => cleanMemoryText(e))
+    : rawHistory.filter(l => /^Событие:\s*/i.test(String(l))).slice(-2).map(l => cleanMemoryText(String(l).replace(/^Событие:\s*/i, '')));
+  const encCardsBlock = await exactEncounterCardBlock(st, eventLines, speaker.name);
 
   const build = (strict = false) => {
     const speakerDesc = `NOTE: In case it's useful here's a description of the **${speaker.name}** character: ` +
@@ -2258,9 +2284,6 @@ async function buildGeneralResponse(st, userText, job) {
       ? `<GENERAL CHAT SCENARIO / TASK>\n${scenarioBody(st, isActiveSpeaker ? 'active' : 'passive')}\n</GENERAL CHAT SCENARIO / TASK>`
       : '';
     const visBlock = scenarioVisibilityBlock(st, isActiveSpeaker ? 'active' : 'passive');
-    const eventLines = (st.generalEventLog || []).length
-      ? st.generalEventLog.slice(-2).map(e => cleanMemoryText(e))
-      : rawHistory.filter(l => /^Событие:\s*/i.test(String(l))).slice(-2).map(l => cleanMemoryText(String(l).replace(/^Событие:\s*/i, '')));
     const eventBlock = eventLines.filter(Boolean).length
       ? `<EVENT LOG / что происходит прямо сейчас>\n${eventLines.filter(Boolean).map(e => '• ' + e).join('\n')}\n</EVENT LOG>`
       : '';
@@ -2271,9 +2294,10 @@ async function buildGeneralResponse(st, userText, job) {
         + ' Only active participants speak. Never write lines, thoughts or actions for passive participants or the player. You only know what was said aloud in your presence, what is in <MESSAGES> and <CITY CONTEXT>; passive participants know even less — do not assume they heard private asides or messages addressed to someone else.'
         + (isBlind ? ' IMPORTANT: You cannot see or hear anything the player says or types — no player message was addressed to you. Never mention, quote or react to the player or their words; react only to other characters, <EVENT LOG>, <SCENARIO> and <CITY CONTEXT>.' : '')
         + (visBlock ? ' Follow <VISIBLE TO EVERYONE>' + (isActiveSpeaker ? ' and <VISIBLE ONLY TO ACTIVE (WITH PLAYER)>' : '') + ' — do not use facts marked only for others.' : '')
-        + (st.generalScenario ? ' Follow <GENERAL CHAT SCENARIO / TASK> as the shared premise and do not contradict it.' : (!isProactive && !history.length ? ' This is the start of the general chat: greet briefly and ask the player for context, or open naturally from <CITY CONTEXT> (place, time, recent events).' : ''));
+        + (st.generalScenario ? ' Strictly follow <GENERAL CHAT SCENARIO / TASK> written by the player at the start: develop ONLY that premise, do not replace it or invent a different plot, new characters or encounters.' : (!isProactive && !history.length ? ' This is the start of the general chat: greet briefly and ask the player for context, or open naturally from <CITY CONTEXT> (place, time, recent events).' : ''));
     return [
       speakerDesc,
+      encCardsBlock ? '\n---\n' + encCardsBlock : '',
       '\n---\n',
       cityBlock,
       scenarioBlock,
@@ -2333,7 +2357,7 @@ async function buildGeneralResponse(st, userText, job) {
   const cr = cleanMemoryText(reply);
   if (cr) pushGeneralLine(st, `${speaker.name}: ${cr}`, charLocation(st, speaker.name));
   trimGeneralWithLocs(st);
-  maybeEncounter(st, { chance: 0.25, announce: true });
+  maybeEncounter(st, { chance: 0.03, announce: true });
   return { text: reply, card: speaker, history, info: gen?.info || null, photo, promoted, blind: isBlind };
 }
 
@@ -2400,7 +2424,7 @@ function scenarioExtraNote(st, sc) {
   const city = cityContextForGeneral(st);
   return [
     city ? `<CITY CONTEXT> (текущая ситуация в городе — используй, если уместно; не выдумывай новых фактов)\n${city}\n</CITY CONTEXT>` : '',
-    `🎬 СЦЕНАРИЙ (веди строго по нему):\n${sc.text || '(сценарий ещё не задан)'}`,
+    `🎬 СЦЕНАРИЙ (задан игроком в начале — единственная основа сюжета, развивай только его, не подменяй и не добавляй новых линий/персонажей/встреч):\n${sc.text || '(сценарий ещё не задан)'}`,
     `👥 Участники сцены: ${sc.participants.join(', ') || '(не выбраны)'}. Пиши только от своего имени, не пиши за других участников и за игрока.`,
   ].filter(Boolean).join('\n\n');
 }
@@ -2488,12 +2512,12 @@ async function generateGeneralEvent(st, idea = '') {
   const recentGeneral = (st.generalMessages || []).slice(-6);
   const instruction = [
     'Ты — генератор событий / симулятор сценария ролевой игры «Город».',
-    'Продвинь текущий сценарий на ОДИН шаг: опиши одно конкретное новое событие или поворот (2–4 предложения на русском), который меняет обстановку, создаёт новую задачу или подталкивает участников к действию.',
-    'Опирайся строго на сценарий, предыдущие события, текущее состояние города, участников и фоновый состав. Не противоречь уже случившемуся, не выдумывай глобальных фактов о городе.',
+    'Продвинь сценарий, который игрок задал в начале, на ОДИН шаг: опиши одно конкретное новое событие или поворот (2–4 предложения на русском), который логично вытекает ИМЕННО из этого сценария и подталкивает участников к следующему действию.',
+    'ГЛАВНОЕ ПРАВИЛО: <SCENARIO> — единственная основа сюжета. Не подменяй его, не уводи в другую историю, не придумывай новых персонажей, локаций или встреч сверх заданного. Если сценарий задан, каждое событие должно быть следующим шагом именно его завязки; остальные блоки (<CITY CONTEXT>, <RECENT CHAT>, <LORE>, библиотека персонажей) — только фон и не должны менять заданный сюжет.',
     'НЕ пиши реплик, мыслей и действий от имени персонажей или игрока, не добавляй заголовков, списков и подсказок — только текст события, к которому персонажи смогут отреагировать.',
     'Событие происходит с теми, кто РЯДОМ с игроком; те, кто в другой локации, не участвуют и ничего не знают. Если сюжет требует смены места, добавь отдельную строку «Локация: <название>» и/или «Перемещения: Имя → Локация; Игрок → Локация».',
-    `Доступные локации: ${locList}. Рядом сейчас: ${near.join(', ') || 'никого'}. Место игрока: ${st.place}.`,
     st.generalScenario ? `<SCENARIO>\n${cleanMemoryText(st.generalScenario)}\n</SCENARIO>` : '<SCENARIO>Сценарий не задан — двигай текущую ситуацию в городе.</SCENARIO>',
+    `Доступные локации: ${locList}. Рядом сейчас: ${near.join(', ') || 'никого'}. Место игрока: ${st.place}.`,
     events.length ? `<EVENT LOG / что уже произошло>\n${events.map(e => '• ' + e).join('\n')}\n</EVENT LOG>` : '',
     city ? `<CITY CONTEXT>\n${city}\n</CITY CONTEXT>` : '',
     `Участники общего чата: ${st.generalParticipants.join(', ')}.`,
@@ -2578,7 +2602,7 @@ async function generateCreatedCharacter(st, argText) {
     'Сценарии: <2–3 завязки через «; »>',
     'Отношения: <связи с игроком и миром>',
     'Параметры: Похоть N/10, Раскрепощённость N/10, Карма N/10, Похуй N/10, Желание N/10, Ревность N/5, Инициатива N/5, Краш N/10',
-    'Числа в «Параметры» подбери целыми в указанных диапазонах так, чтобы они точно соответствовали био, типажу и фетишам (Карма 1 — полный отказ от табу, 10 — супер-цензор; Похуй 1 — страх осуждения и следования нормам, 10 — нет границ чужих).',
+    'Числа в «Параметры» подбери целыми в указанных диапазонах так, чтобы они точно соответствовали био, типажу и фетишам (Карма 1 — полный отказ от табу, 10 — супер-цензор; Похуй 1 — страх осуждения и следования нормам, 10 — нет границ чужих). Крайние значения (0, 1, 9, 10) ставь редко и только если био прямо этого требует; по умолчанию держи 3–7 (для шкал /5 — 2–4), особенно не ставь 10 для Похоти и Похуя без явного основания.',
     '',
     '<BIO>',
     sourceBio || `Имя: ${name}. Био не задано — придумай взрослого жителя города, соответствующего имени.`,
@@ -2678,7 +2702,7 @@ async function buildScenarioNarrator(st) {
   const text = cleanScenarioText(gen?.text, 'Сценарий');
   recalcAfterMessage(st, text, { scene: true });
   pushScenario(sc, 'Сценарий', text);
-  maybeEncounter(st, { chance: 0.35, mode: 'scenario' });
+  maybeEncounter(st, { chance: 0.03, mode: 'scenario' });
   return { text: text || 'Сценарий не ответил — попробуйте ещё раз.', info: gen?.info || null };
 }
 // Ответ одного актуального персонажа в сценарии (или всех по очереди при multiple).
@@ -2736,7 +2760,7 @@ async function buildScenarioReplies(st, userText, job) {
     lastInfo = gen?.info || lastInfo;
     if (!sender) { sender = card.name; senderLabel = `🎭 Сценарий · ${card.name}`; }
   }
-  maybeEncounter(st, { chance: 0.35, mode: 'scenario' });
+  maybeEncounter(st, { chance: 0.03, mode: 'scenario' });
   return {
     text: lines.join('\n\n'),
     sender: isMulti ? '' : sender,
@@ -3179,7 +3203,7 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
           st.hour = (Number(st.hour) + 1) % 24;
           if (st.hour === 0) st.day = (Number(st.day) || 1) + 1;
           st.generalLastEventAt = Date.now();
-          if (!encounterNames().some(n => ev.toLowerCase().includes(n))) maybeEncounter(st, { chance: 0.35 });
+          if (!encounterNames().some(n => ev.toLowerCase().includes(n))) maybeEncounter(st, { chance: 0.03 });
         }
         st.lastResponse = `⚡ Событие по сценарию\n${ev}`;
         replyTag = '⚡ Событие';
