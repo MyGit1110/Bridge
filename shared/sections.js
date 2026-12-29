@@ -151,8 +151,10 @@ export const HELP_TEXT = [
   '💾 /mem, /savemem, /summary, /lore — память',
   '🖼️ /image, /face — изображения',
   '👥 /general [Имя1, Имя2] — общий чат; /genadd, /genremove, /genactive, /genpassive — состав и активные/пассивные',
+  '🙈 /genblind Имя — не видит игрока (только сценарий), /gensee Имя — вернуть, /genstatus Имя — цикл 🗣→👀→🙈',
   '🎭 /background [Имя] — фоновый состав; /create Имя — создать из них персонажа для диалога',
   '📜 /genscenario [текст|auto|clear] — сценарий/задача для общего чата перед началом',
+  '⚡ /genstep [направление] — генератор событий: продвинуть сценарий на шаг; /genauto on|off [мин] — авто-симуляция',
   '🎬 /scenario [текст|auto] — отдельный сценарный режим: сценарий → участники → ответ / запуск / все ответят',
   '🔄 /menu — главное меню',
   '',
@@ -166,9 +168,13 @@ const COMMAND_SECTION = {
   '/genremove': 'char', '/gendel': 'char', '/убрать': 'char',
   '/genactive': 'char', '/genon': 'char', '/активен': 'char',
   '/genpassive': 'char', '/genoff': 'char', '/пассивен': 'char',
+  '/genblind': 'char', '/gensight': 'char', '/невидит': 'char', '/скрытьигрока': 'char',
+  '/gensee': 'char', '/видит': 'char', '/показатигрока': 'char', '/genstatus': 'char', '/статус': 'char',
   '/create': 'char', '/gencreate': 'char', '/создать': 'char', '/персонаж': 'char',
   '/background': 'char', '/bg': 'char', '/фон': 'char', '/cast': 'char',
   '/genscenario': 'char', '/genscen': 'char', '/общийсценарий': 'char', '/задача': 'char',
+  '/genstep': 'char', '/gensim': 'char', '/genevent': 'char', '/gennext': 'char', '/событие': 'char', '/продвинуть': 'char', '/симуляция': 'char', '/genblindreply': 'char',
+  '/genauto': 'char', '/автособытия': 'char',
   '/scenario': 'scenario', '/сценарий': 'scenario', '/scene': 'scenario',
   '/scenadd': 'scenario', '/scenstart': 'scenario', '/scenrun': 'scenario',
   '/scenreply': 'scenario', '/scenmulti': 'scenario', '/scenreset': 'scenario',
@@ -294,16 +300,19 @@ export function deriveButtons({ section = 'main', text = '', state = {}, extraBu
   if (mode === 'general') {
     const participants = Array.isArray(state.generalParticipants) ? state.generalParticipants : [];
     const active = Array.isArray(state.generalActive) ? state.generalActive : participants;
+    const blind = Array.isArray(state.generalBlind) ? state.generalBlind : [];
     const candidates = (Array.isArray(state.generalCandidates) ? state.generalCandidates : [])
       .filter(n => !participants.includes(n));
+    const has = (list, n) => list.some(x => String(x).toLowerCase() === String(n).toLowerCase());
     const buttons = [
       { label: '👥 Участники', cmd: '/general' },
-      ...participants.slice(0, 3).map(n => ({
-        label: (active.includes(n) ? '🗣 ' : '👀 ') + n,
-        cmd: (active.includes(n) ? '/genpassive ' : '/genactive ') + n,
+      ...participants.slice(0, 2).map(n => ({
+        label: (has(blind, n) ? '🙈 ' : has(active, n) ? '🗣 ' : '👀 ') + n,
+        cmd: '/genstatus ' + n,
       })),
-      { label: '🎭 Фоновые', cmd: '/background' },
+      { label: '⚡ Событие', cmd: '/genstep' },
       { label: '📜 Сценарий', cmd: '/genscenario' },
+      { label: '🎭 Фоновые', cmd: '/background' },
       { label: '🖼️ Фото', cmd: '/image ' + (/^[👥➕👀🗣🎭✅➖]/.test(String(text || '').trim()) ? 'селфи' : commandArg(text).split('\n')[0].slice(0, 40) || 'селфи') },
       { label: '💬 Личный чат', cmd: '/char' },
       { label: '🏙️ К Городу', cmd: '/city' },
