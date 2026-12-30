@@ -2397,6 +2397,8 @@ function commandText(st, ctx) {
 
 const NARRATIVE_COMMANDS = new Set(['/go', '/loc', '/invite', '/event', '/story', '/scen', '/ai', '/sys', '/user', '/newchar', '/newchar2', '/dialog']);
 const IMAGE_COMMANDS = new Set(['/image', '/photo', '/img', '/фото', '/картинка']);
+const PHOTO_PROMPT_COMMANDS = new Set(['/photoprompt', '/imageprompt', '/imgprompt', '/promptphoto', '/фотопромт', '/промтфото', '/промткартинки', '/промтдляфото']);
+const PHOTO_PROMPT_RE = /^\/(photoprompt|imageprompt|imgprompt|promptphoto|фотопромт|промтфото|промткартинки|промтдляфото)\b/i;
 const PHOTO_MENTION_RE = /(селфи|фотк\w*|фото|снимк\w*|картинк\w*|изображени\w*|selfie|photo|picture|image)/i;
 
 // ============================================================================
@@ -2434,6 +2436,61 @@ function sceneContextForPhoto(st, { mode = 'general', history = [] } = {}) {
 }
 function photoContextLine(context) {
   return context ? `\nКОНТЕКСТ СЦЕНЫ (обязательно учти в описании фото: то же место, время суток, свет, обстановка, кто рядом и что происходит сейчас; не выдумывай другие локации, события и персонажей):\n${context}\n` : '';
+}
+function photoPromptContext(st, { mode = 'general', history = [], card = null } = {}) {
+  const parts = [sceneContextForPhoto(st, { mode, history })];
+  if (card) {
+    const look = cleanCardText(card.imagePromptPrefix || ensureCardImagePrompt(card), card.name);
+    if (look) parts.push(`Внешность ${card.name} (промт): ${look.slice(0, 600)}`);
+  }
+  return parts.filter(Boolean).join('\n').slice(0, 1600);
+}
+function cleanPhotoPromptText(text) {
+  return String(text || '')
+    .replace(/<image>[\s\S]*?<\/image>/gi, '')
+    .replace(/^\[(?:SELFIE|VIDEO|СЕЛФИ|ВИДЕО|ПРОМТ|PROMPT)\s*:\s*/i, '')
+    .replace(/\]$/, '')
+    .replace(/^(?:промт|prompt)\s*:\s*/i, '')
+    .replace(/^["'«`]+|["'»`]+$/g, '')
+    .replace(/\s+/g, ' ').trim();
+}
+async function buildPhotoPrompt(st, userText, job) {
+  const mode = job.mode || 'city';
+  const arg = String(userText || '').replace(/^\/\S+\s*/, '').trim();
+  const card = (mode === 'character' || job.character)
+    ? await getCharacter(job.character || st.character || 'Кира').catch(() => null)
+    : (st.character ? await getCharacter(st.character).catch(() => null) : null);
+  const history = card ? getHistory(st, 'character', card.name)
+    : mode === 'scenario' ? (scenarioState(st).messages || [])
+    : (st.generalMessages || []);
+  const context = photoPromptContext(st, { mode, history, card });
+  const lang = /\b(?:на\s+русском|по-русски|russian)\b/i.test(arg) ? 'Russian' : 'English';
+  const instruction = [
+    'You write ONE ready-to-use image generation prompt based strictly on the current scene context.',
+    'Use the same place, time of day, lighting, surroundings, characters and their appearance, and what is happening right now. Do not invent other locations, events, outfits or people.',
+    `Return ONLY the prompt in ${lang}: 2–4 detailed sentences covering subject, appearance/pose/action, setting, lighting, mood and framing/style. No quotes, no tags, no labels, no dialogue, no explanations, no questions.`,
+    context ? `<CURRENT SCENE CONTEXT>\n${context}\n</CURRENT SCENE CONTEXT>` : '',
+    arg ? `<WHAT THE PLAYER WANTS IN THE SHOT>\n${arg}\n</WHAT THE PLAYER WANTS IN THE SHOT>` : '',
+    'PROMPT:',
+  ].filter(Boolean).join('\n\n');
+  let gen = { text: '', info: null };
+  try {
+    gen = await generateAi({ instruction, stopSequences: ['\n\n'], label: 'Промт для фото по контексту' });
+  } catch (e) {
+    console.warn('Photo prompt generation failed:', e);
+  }
+  let prompt = cleanPhotoPromptText(gen.text);
+  if (!prompt) {
+    const fallback = [
+      card?.name || (mode === 'general' ? 'scene' : ''),
+      arg,
+      context ? context.replace(/\n/g, '; ') : '',
+      'detailed cinematic photo, consistent lighting, natural composition',
+    ].filter(Boolean).join(', ').replace(/\s+/g, ' ');
+    prompt = cleanCardText(fallback, card?.name || 'Игрок').slice(0, 800);
+  }
+  st.lastPhotoPrompt = prompt;
+  return { prompt, info: gen.info };
 }
 function imageTagTask(card, request, { strict = false, context = '' } = {}) {
   const req = String(request || '').replace(/^\/(image|photo|img|фото|картинка)\s*/i, '').trim();
@@ -3037,7 +3094,9 @@ async function generateImagePersonaResponse(st, userText, job, contextCard = nul
   const card = await getCharacter('18 image generator 💋 🔥');
   const history = getHistory(st, 'character', card.name);
   const isExplicitCommand = !!IMAGE_COMMANDS.has(normalizeCommand(job?.text || '')) || job?.kind === 'image';
-  const request = isExplicitCommand ? commandArg(userText) || userText : userText;
+  const hasArg = !!String(commandArg(userText) || '').trim();
+  const exactPrompt = isExplicitCommand && !hasArg ? st.lastPhotoPrompt || '' : '';
+  const request = exactPrompt || (isExplicitCommand ? commandArg(userText) || userText : userText);
   const contextLine = contextCard && contextCard.name !== card.name
     ? `Контекст текущей переписки: персонаж ${contextCard.name}.` : '';
   const photoCtx = sceneContextForPhoto(st, { mode: 'character', history });
@@ -3061,7 +3120,7 @@ async function generateImagePersonaResponse(st, userText, job, contextCard = nul
     gen = { text: '', info: null };
   }
   const tagMatch = gen.text.match(/<image>([\s\S]*?)<\/image>/i);
-  let prompt = tagMatch ? tagMatch[1].trim() : String(request || '').replace(/^\/(image|photo|img|фото|картинка)\s*/i, '').trim();
+  let prompt = exactPrompt || (tagMatch ? tagMatch[1].trim() : String(request || '').replace(/^\/(image|photo|img|фото|картинка)\s*/i, '').trim());
   if (!prompt) prompt = contextCard?.name === 'Кира' ? 'Kira candid selfie at home, smiling at the phone' : 'detailed cinematic portrait';
   if (!tagMatch && photoCtx) prompt = `${photoCtx.replace(/\n/g, '; ')}. ${prompt}`;
   const personaCaption = gen.text
@@ -4833,6 +4892,15 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
       info = gen.info;
       st.section = 'char';
       buttons = deriveButtons({ section: 'char', mode: 'general', text: st.lastResponse, state: generalButtonState(st) });
+    } else if (job.kind === 'photoprompt' || PHOTO_PROMPT_COMMANDS.has(cmd)) {
+      const resp = await buildPhotoPrompt(st, userText, job);
+      st.lastResponse = `📝 Промт для фото:\n${resp.prompt}`;
+      replyTag = '📝 Промт фото';
+      info = resp.info;
+      st.section = 'char';
+      buttons = [{ label: '🖼️ Сгенерировать фото', cmd: '/image' },
+        ...deriveButtons({ section: 'char', mode, text: st.lastResponse })
+          .filter(b => !/^\/image\b/i.test(b.cmd))].slice(0, 12);
     } else if (isImageJob || isImagePersona) {
       const contextCard = !isImagePersona && st.character ? await getCharacter(st.character) : null;
       const resp = await generateImagePersonaResponse(st, userText, job, contextCard);
@@ -5561,7 +5629,7 @@ async function testMessage(text) {
     renderState();
     return;
   }
-  const isImg = /18 image generator/i.test(character || '') || IMAGE_COMMANDS.has(cmd);
+  const isImg = /18 image generator/i.test(character || '') || IMAGE_COMMANDS.has(cmd) || PHOTO_PROMPT_COMMANDS.has(cmd);
   const isReset = /^\/(new|newchat|reset)\b/i.test(text.trim());
   if (isReset && mode === 'general') {
     await processJob({
@@ -5571,7 +5639,7 @@ async function testMessage(text) {
   }
   await processJob({
     chatId, text: text.trim(), mode, character,
-    kind: isImg ? 'image' : (isReset && mode === 'character') ? 'greeting' : 'message',
+    kind: PHOTO_PROMPT_COMMANDS.has(cmd) ? 'photoprompt' : isImg ? 'image' : (isReset && mode === 'character') ? 'greeting' : 'message',
     start: isReset && mode === 'character',
   }, { isTest: true, tag: 'Локальный тест' });
 }

@@ -137,6 +137,7 @@ const HELP_TEXT = [
   '',
   '<b>Фото и промты:</b>',
   '🖼️ /image &lt;описание&gt; — фото через «18 image generator 💋 🔥» в этот чат',
+  '📝 /photoprompt [запрос] — составить промт для фото по текущему контексту (без генерации)',
   '🔍 /prompt — промт последнего ответа (кнопка «🔍 Промт» есть на каждом ответе)',
   '🗑️ /del [N] — удалить последнее (или N последних) сообщение бота и свою команду; кнопки «🗑» и «🗑 Моё» — под каждым ответом',
   '🆕 /new [all] — начать диалог с начала: удалить старые сообщения из Telegram, очистить историю, лор и сводки; /lore [текст|clear] — лор чата',
@@ -209,7 +210,7 @@ const COMMAND_SECTION = {
   '/scenstatus': 'scenario', '/scenactive': 'scenario', '/scenpassive': 'scenario', '/scenchat': 'scenario', '/состав': 'scenario',
   '/scensummary': 'scenario', '/scensum': 'scenario', '/сводка': 'scenario',
   '/scenpage': 'scenario', '/scennextpage': 'scenario', '/scenprevpage': 'scenario', '/ещё': 'scenario', '/назад': 'scenario',
-  '/image': 'char', '/photo': 'char', '/img': 'char', '/prompt': 'char', '/view': 'char',
+  '/image': 'char', '/photo': 'char', '/img': 'char', '/photoprompt': 'char', '/imageprompt': 'char', '/imgprompt': 'char', '/promptphoto': 'char', '/фотопромт': 'char', '/промтфото': 'char', '/промткартинки': 'char', '/промтдляфото': 'char', '/prompt': 'char', '/view': 'char',
   '/initiative': 'char', '/resetproactive': 'char', '/proactiveinfo': 'char',
   '/new': 'char', '/newchat': 'char', '/reset': 'char',
   '/refreshchar': 'char', '/reloadchar': 'char', '/loadchar': 'char',
@@ -249,7 +250,8 @@ const CHARACTERS = {
   'morana': 'Morana',
 };
 const IMAGE_COMMANDS = new Set(['/image', '/photo', '/img', '/фото', '/картинка']);
-const CHAR_CONTROL_COMMANDS_EXTRA = new Set(['/prompt', '/view', '/initiative', '/resetproactive', '/proactiveinfo', '/new', '/newchat', '/reset', '/lore', '/refreshchar', '/reloadchar', '/loadchar',
+const PHOTO_PROMPT_COMMANDS = new Set(['/photoprompt', '/imageprompt', '/imgprompt', '/promptphoto', '/фотопромт', '/промтфото', '/промткартинки', '/промтдляфото']);
+const CHAR_CONTROL_COMMANDS_EXTRA = new Set(['/prompt', '/view', '/photoprompt', '/imageprompt', '/imgprompt', '/promptphoto', '/фотопромт', '/промтфото', '/промткартинки', '/промтдляфото', '/initiative', '/resetproactive', '/proactiveinfo', '/new', '/newchat', '/reset', '/lore', '/refreshchar', '/reloadchar', '/loadchar',
   '/games', '/игры', '/game', '/фетиши', '/fetish',
   '/edit', '/charcard', '/редактировать', '/карточка', '/charmem', '/memchar', '/памятьперса', '/память',
   '/param', '/params', '/параметры', '/стат', '/statsedit',
@@ -1149,7 +1151,7 @@ export class BridgeHub {
               sideChat: st.sideChat || null } : null),
     };
     const placeholder = await tg(this.env.BOT_TOKEN, 'sendMessage', {
-      chat_id: chatId, text: kind === 'image' ? '⏳ Фото генерируется…' : kind === 'genevent' ? '⏳ Событие по сценарию…' : (kind === 'proactive' || kind === 'greeting') ? '⏳ Пишет…' : '⏳ Город отвечает…', disable_web_page_preview: true,
+      chat_id: chatId, text: kind === 'image' ? '⏳ Фото генерируется…' : kind === 'photoprompt' ? '⏳ Составляю промт для фото…' : kind === 'genevent' ? '⏳ Событие по сценарию…' : (kind === 'proactive' || kind === 'greeting') ? '⏳ Пишет…' : '⏳ Город отвечает…', disable_web_page_preview: true,
     });
     if (placeholder.ok && placeholder.result?.message_id) job.placeholderId = placeholder.result.message_id;
     await this.withState(() => { this._data.queue.push(job); this._flushWaiters(); });
@@ -1680,6 +1682,10 @@ export class BridgeHub {
 
     const current = await this.withState(() => this.chat(chatId));
     const offline = await this.withState(() => Date.now() - (this._data.lastBridgePoll || 0) > BRIDGE_OFFLINE_MS);
+    if (PHOTO_PROMPT_COMMANDS.has(cmd)) {
+      if (offline) return this.deliver(chatId, 'Для составления промта по контексту нужна открытая вкладка моста (Perchance).', { section: 'char' });
+      return this.enqueue(chatId, text, { mode: current.mode, character: current.character, kind: 'photoprompt', userMessageId });
+    }
     if (IMAGE_COMMANDS.has(cmd)) {
       if (offline) return this.deliver(chatId, 'Для генерации фото нужна открытая вкладка моста (Perchance).', { section: 'char' });
       return this.enqueue(chatId, text, { mode: current.mode, character: current.character, kind: 'image', userMessageId });
@@ -1976,6 +1982,7 @@ export default {
         { command: 'who', description: 'Кто на связи' },
         { command: 'image', description: 'Сгенерировать фото в чат' },
         { command: 'photo', description: 'Сгенерировать фото в чат' },
+        { command: 'photoprompt', description: 'Составить промт фото по контексту' },
         { command: 'prompt', description: 'Промт последнего ответа' },
         { command: 'del', description: 'Удалить последние сообщения' },
         { command: 'new', description: 'Новый диалог с пустой памятью' },
