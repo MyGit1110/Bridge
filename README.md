@@ -270,3 +270,17 @@ partner и до двух рядом стоящих участников.
   пожеланию игрока или ротации) и 1 игру в `generateScenario`, `generateGeneralScenario`,
   `generateGeneralEvent` и `buildScenarioNarrator` (≤420–650 симв., игра первой и не обрезается).
   Если выбрана игра, генератор событий продвигает именно её следующий этап, не пересказывая правила целиком.
+
+## Точные профили и пробные ведущие (`/gm`)
+- `EXACT_CARD_FILES` в `src/bridge/bridge.js` закрепляет точные локальные карточки из
+  `src/characters/*.json` (Кира, София, Элария, Морвенна, Тарквин, Dungeon Master,
+  The Sex Game sweat, Neptune, Succubus Curse RPG, The ferma, Morana, Sophia): `getCharacter`
+  берёт их напрямую, а `saveCreatedCard`/`cacheDynamicCard` не позволяют `/create`, `/loadchar`
+  или `/refreshchar` перезаписать их сгенерированной карточкой. Явное ручное `/edit` ставит
+  `userEdited = true` и сохраняет правки автора.
+- `src/characters/gm-roleplayer.json` («Roleplayer») и `src/characters/gm-vedushchiy.json`
+  («Ведущий») — пробные ведущие из `ai-character-chat` (`section: "scenario"` в
+  `src/characters/index.json`). Команда `/gm [Roleplayer|Ведущий|clear]` (алиас `/ведущий`)
+  и кнопки «🎯 Ведущий: …» / «✖ Без ведущего» включают только `roleInstruction` + `reminderMessage`
+  в `buildScenarioNarrator` (ход сцены / «⏭ Далее»). Параметры, состав участников, таблицы и
+  личная память персонажей не добавляются и не меняются; `/gm clear` возвращает базового режиссёра.
