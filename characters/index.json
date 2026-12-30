@@ -76,5 +76,17 @@
     "name": "Morana",
     "file": "src/characters/morana.json",
     "section": "char"
+  },
+  {
+    "id": "gm-roleplayer",
+    "name": "Roleplayer",
+    "file": "src/characters/gm-roleplayer.json",
+    "section": "scenario"
+  },
+  {
+    "id": "gm-vedushchiy",
+    "name": "Ведущий",
+    "file": "src/characters/gm-vedushchiy.json",
+    "section": "scenario"
   }
 ]
