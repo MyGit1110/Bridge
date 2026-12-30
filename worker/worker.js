@@ -160,6 +160,7 @@ const HELP_TEXT = [
   '📊 /stats [Имя] — таблица характеристик персонажей (настроение, похоть, раскрепощённость, карма, похуй, желание, очки)',
   '🎬 /scenario [текст|auto] — сценарный режим в два шага: 1) «Видно всем» → 2) «Правила сценария» (/scenrules) → участники; /scenadd, /scenstart, /scenrun, /scenreply, /scenmulti, /scenreset',
   '⏭ /scennext [направление] — сцена делает один ход и отвечает следующий активный участник; /scenrun — только сцена; /scenmulti — каждый активный по очереди; /scenstatus Имя — активный чат; /scensummary — сводка «что происходит вокруг»; /scenadd <любое имя> — добавить участника',
+  '🎯 /gm [Roleplayer|Ведущий|clear] — пробный ведущий сцены (только инструкция ведущему, без параметров)',
   'В режиме персонажа любой свободный текст — реплика ему.',
 ].join('\n');
 
@@ -201,6 +202,7 @@ const COMMAND_SECTION = {
   '/scenreply': 'scenario', '/scenmulti': 'scenario', '/scenreset': 'scenario',
   '/scenrules': 'scenario', '/правиласценария': 'scenario',
   '/scennext': 'scenario', '/далее': 'scenario', '/next': 'scenario', '/следующий': 'scenario', '/шаг': 'scenario',
+  '/gm': 'scenario', '/ведущий': 'scenario',
   '/scenstatus': 'scenario', '/scenactive': 'scenario', '/scenpassive': 'scenario', '/scenchat': 'scenario', '/состав': 'scenario',
   '/scensummary': 'scenario', '/scensum': 'scenario', '/сводка': 'scenario',
   '/scenpage': 'scenario', '/scennextpage': 'scenario', '/scenprevpage': 'scenario', '/ещё': 'scenario', '/назад': 'scenario',
