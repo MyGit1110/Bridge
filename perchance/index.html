@@ -151,6 +151,7 @@
         <button id="gmVedushchiyBtn" class="ghost">🎯 Ведущий: Ведущий</button>
         <button id="gmClearBtn" class="ghost">✖ Без ведущего</button>
       </div>
+      <div class="hint">От имени перса: <code>/as Кира текст</code> · следующим ответит: <code>/scenwho Кира</code> · ход конкретному: <code>/scennext Кира</code> / <code>/scenreply Кира</code></div>
     </div>
 
     <div>
@@ -190,7 +191,8 @@
           <code>/enddialog</code> <code>/event</code> <code>/time</code> <code>/story</code> <code>/mem</code>
           <code>/savemem</code> <code>/summary</code> <code>/lore</code> <code>/menu</code>
           <br><code>/image &lt;описание&gt;</code> <code>/photo</code> <code>/del</code> <code>/new</code> <code>/lore</code> <code>/refreshchar</code> <code>/loadchar</code> <code>/view</code> <code>/initiative</code> <code>/proactiveinfo</code>
-          <br><code>/scenario [текст|auto]</code> <code>/scenrules [текст|auto|clear]</code> <code>/scenadd &lt;любое имя&gt;</code> <code>/scenstart</code> <code>/scennext</code> <code>/scenrun</code> <code>/scenreply</code> <code>/scenmulti</code> <code>/scenstatus Имя</code> <code>/scensummary</code> <code>/scenreset</code> <code>/gm Roleplayer|Ведущий|clear</code>
+          <br><code>/scenario &#91;текст|auto&#93;</code> <code>/scenrules &#91;текст|auto|clear&#93;</code> <code>/scenadd &lt;любое имя&gt;</code> <code>/scenstart</code> <code>/scennext Имя</code> <code>/scenrun</code> <code>/scenreply Имя</code> <code>/scenmulti</code> <code>/scenstatus Имя</code> <code>/scensummary</code> <code>/scenreset</code> <code>/gm Roleplayer|Ведущий|clear</code>
+          <br><code>/as Имя &lt;реплика&gt;</code> (написать от имени перса) <code>/scenwho Имя</code> (кто следующий) <code>/scennext Имя направление</code> <code>/scenreply Имя</code>
           <br><code>/points Имя ±N | reset</code> <code>/relations Имя</code> <code>/stats Имя</code> <code>/encounters</code> <code>/encounter Имя кому</code> <code>/genstep</code>
           <br><code>/story &lt;направление&gt;</code> <code>/side Имя1, Имя2 | тема</code> <code>/sidesay Имя текст</code> <code>/sidejoin Имя</code> <code>/sideleave Имя</code> <code>/sideend</code> <code>/catalog</code> (запрос)
         </div>
@@ -263,5 +265,5 @@
   </div>
 </div>
 
-<script type="module" src="src/bridge/bridge.js?v=lead3"></script>
+<script type="module" src="src/bridge/bridge.js?v=as1"></script>
 <script src="src/catalog/gh-catalog.js?v=mem1"></script>
