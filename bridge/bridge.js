@@ -2510,10 +2510,34 @@ function startScenarioDirective(card) {
 function formatMessagesText(lines, name) {
   return lines.join('\n\n') || '(Nothing yet. You\'re writing the start of the chat.)';
 }
+// Общий ориентир: каждый персонаж пишет САМ за себя своим голосом, а не «автор» за всех подряд.
+const CHARACTER_SELF_DIRECTIVE = 'Пиши только от своего лица, в первом лице, своим живым голосом, манерой и словарём из карточки выше — не от автора, сценариста, ведущей или третьего лица, не за игрока и не за других участников. Реагируй на то, что только что произошло и сказали другие, а не на старые команды. Не повторяй чужие и свои прежние реплики, не вставляй общих комментариев вроде «началось», «ставки приняты», «опять менеджмент» — говори и действуй конкретно, оставаясь в своём образе.';
+// Живой контекст текущего хода: последние реплики сцены / общего чата, чтобы персы слышали друг друга.
+// Это временный контекст промта, а не память персонажа: в личную историю и лор он не попадает.
+function liveContextBlock(lines, label = 'ЧТО ТОЛЬКО ЧТО ПРОИЗОШЛО') {
+  const clean = (lines || []).map(l => cleanMemoryText(l)).filter(Boolean).slice(-10);
+  if (!clean.length) return '';
+  return `<${label} (живой контекст сейчас, не твоя личная память; не продолжай и не пересказывай чужие реплики как свои):\n${clean.join(NL)}\n</${label}>`;
+}
+// Единый каркас задачи для персонажа в общем чате и в сценарии: пишет сам персонаж,
+// своим голосом от первого лица, а не «общий чат» / «сценарист» от лица всех.
+function characterOwnVoiceDirectives({ cityContext = '', brief = '', extra = '' } = {}) {
+  return [
+    CHARACTER_SELF_DIRECTIVE,
+    'Не подхватывай и не продолжай реплики других персонажей как свои: каждая строка в <MESSAGES> и в живом контексте принадлежит только тому, чьё имя стоит перед двоеточием.',
+    cityContext ? 'Используй <CITY CONTEXT> как место и время, не выдумывай новых фактов о городе.' : '',
+    brief ? 'Действуй строго по <SCENARIO / кратко для перса>, не подменяя сюжет и не выдумывая новых персонажей.' : '',
+    'Говорят только активные участники.',
+    extra,
+  ].filter(Boolean).join(' ');
+}
+function characterOwnVoiceTask(name, opts = {}) {
+  return `Your task is to write the next 1–2 messages as ${name} only. ${characterOwnVoiceDirectives(opts)}`;
+}
 // Порядок блоков точно повторяет getBotReply из ai-character-chat:
 // importantNotesText → roleInstruction → <MESSAGES> (Lore + initialMessages + история) →
 // </MESSAGES> → релевантный лор/память → image note (если упомянуты фото) → reminder → >>> TASK.
-function buildAiCharInstruction(card, { messages, task, withImageNote = false, extraNote = '', charStatPrompt: statBlock = '', contextBlocks = '', withInitialMessages = true, withLore = true }) {
+function buildAiCharInstruction(card, { messages, task, withImageNote = false, extraNote = '', charStatPrompt: statBlock = '', contextBlocks = '', withInitialMessages = true, withLore = true, liveContext = '' }) {
   const name = card.name;
   const description = cleanCardText(trimRoleInstruction(card.description || card.roleInstruction), name);
   const initLines = withInitialMessages ? visibleInitialMessages(card).map(m =>
@@ -2528,11 +2552,12 @@ function buildAiCharInstruction(card, { messages, task, withImageNote = false, e
     `NOTE: In case it's useful here's a description of the **${name}** character: ` + description,
     '\n---\n',
     'The messages so far:', '', '<MESSAGES>', formatMessagesText(allLines, name), '</MESSAGES>',
-    '', contextBlocks, extraNote,
+    '', liveContext, contextBlocks, extraNote,
     statBlock,
     retrieval ? `<ignore_this_if_irrelevant>\n${retrieval}\n</ignore_this_if_irrelevant>\n` : '',
     (withImageNote || mentionsImages) ? IMAGE_MENTION_NOTE : '',
-    `Note: All story characters should speak/act for themselves only. Keep each character's actions contained within their *own* messages.`,
+    `Note: All story characters should speak/act for themselves only. Keep each character's actions contained within their *own* messages. ${CHARACTER_SELF_DIRECTIVE}`,
+    statBlock ? 'Личность, голос, манера и словарь из описания выше — главный ориентир; параметры ниже лишь фон, не произноси цифры и не превращай реплику в отчёт.' : '',
     reminder ? `\nREMINDER for writing ${name}'s messages: "${reminder}"` : '',
     '', `>>> TASK: ${task}`,
   ].filter(Boolean).join('\n').trim();
@@ -3535,24 +3560,27 @@ async function buildGeneralResponse(st, userText, job) {
     const rosterBlock = `<PARTICIPANTS>\n🗣 ${active.join(', ')}${passive.length ? '\n👀 ' + passive.join(', ') : ''}${blindNames.length ? '\n🙈 ' + blindNames.join(', ') : ''}\n</PARTICIPANTS>`;
     const aroundBlock = st.generalSceneSummary ? `<ЧТО ПРОИСХОДИТ ВОКРУГ (обстановка, без реплик за персов)>\n${st.generalSceneSummary.slice(0, 600)}\n</ЧТО ПРОИСХОДИТ ВОКРУГ>` : '';
     const contextBlocks = [cityBlock, scenarioBlock, rosterBlock, aroundBlock].filter(Boolean).join('\n');
-    const generalDirectives = [
-      `Пиши только от имени ${speaker.name} в общем чате.`,
-      'Не пиши за игрока, пассивных или других персонажей и не отвечай на команды.',
-      'Не подхватывай и не продолжай реплики других персонажей как свои: каждая строка в <MESSAGES> принадлежит только тому, чьё имя стоит перед двоеточием. Отвечай только на последнюю реплику игрока, обращённую к тебе или ко всем.',
-      cityContext ? 'Используй <CITY CONTEXT> как место и время, не выдумывай новых фактов о городе.' : '',
-      isBlind ? 'Ты не видишь и не слышишь игрока — не упоминай его; реагируй только на короткий сценарий.' : '',
-      brief ? 'Действуй строго по <SCENARIO / кратко для перса>, не подменяя сюжет и не выдумывая новых персонажей.' : '',
-      'Говорят только активные участники.',
-    ].filter(Boolean).join(' ');
+    // Живой контекст последних реплик общего чата: перс слышит других, но это не его личная память.
+    const liveContext = liveContextBlock(
+      (st.generalMessages || []).slice(-8).filter(l => {
+        const colon = l.indexOf(': ');
+        const who = colon >= 0 ? l.slice(0, colon) : '';
+        return who !== 'Игрок' && who.toLowerCase() !== speaker.name.toLowerCase();
+      })
+    );
     const task = needTag ? imageTagTask(speaker, shownUser, { strict, context: photoCtx })
-      : `Your task is to write the next 3 messages in this chat. ${generalDirectives}`;
+      : characterOwnVoiceTask(speaker.name, {
+        cityContext, brief,
+        extra: isBlind ? 'Ты не видишь и не слышишь игрока — не упоминай его; реагируй только на короткий сценарий.' : '',
+      });
     return buildAiCharInstruction(speaker, {
       messages: msgs,
       task,
       withImageNote: true,
       withInitialMessages: false, // в общем чате не подмешиваем личный сценарий старта карточки
-      extraNote: `Контекст времени и места: ${clock(st)} · ${st.place}`,
+      liveContext,
       charStatPrompt: charSynopsis(st, speaker.name, { extraPartners: active }),
+      extraNote: `Контекст времени и места: ${clock(st)} · ${st.place}`,
       contextBlocks,
     });
   };
@@ -4283,18 +4311,39 @@ async function buildScenarioReplies(st, userText, job) {
       const who = colon >= 0 ? l.slice(0, colon) : '';
       return !who || who === 'Игрок' || who.toLowerCase() === name.toLowerCase();
     }).slice(-10));
+    // Живой контекст хода (последние реплики ВСЕХ + ход ведущего) — только чтобы персонаж
+    // слышал, что только что сказали, и отвечал на это, а не на старые команды игрока.
+    // В личную память персонажа (sc.dialogue/lore/charSummaries) это НЕ записывается.
+    const liveContext = liveContextBlock([
+      ...(sc.messages || []).filter(l => /^Сценарий:/i.test(l)).slice(-2),
+      ...(sc.dialogue || []).slice(-10).filter(l => {
+        const colon = l.indexOf(': ');
+        const who = colon >= 0 ? l.slice(0, colon) : '';
+        return who !== 'Игрок' && who.toLowerCase() !== name.toLowerCase();
+      }).slice(-8),
+    ]);
     const photoCtx = sceneContextForPhoto(st, { mode: 'scenario', history: sc.messages });
     const extraPartners = names.filter(n => n.toLowerCase() !== name.toLowerCase()).slice(0, 1);
+    // Промт сценарного персонажа собирается ТАК ЖЕ, как в общем чате:
+    // те же блоки, та же директива «персонаж пишет сам за себя», тот же liveContext.
+    const cityContext = cityContextForGeneral(st);
+    const cityBlock = cityContext ? `<CITY CONTEXT>\n${cityContext}\n</CITY CONTEXT>` : '';
+    const brief = makeScenarioBrief(sc.userSetup || sc.text || '').slice(0, 480);
+    const scenarioBlock = brief ? `<SCENARIO / кратко для перса>\n${brief}\n</SCENARIO>` : '';
+    const inactive = scenarioInactiveOf(st, sc);
+    const rosterBlock = `<PARTICIPANTS>\n🗣 ${active.join(', ')}${inactive.length ? '\n👀 ' + inactive.join(', ') : ''}\n</PARTICIPANTS>`;
+    const aroundBlock = sc.summary ? `<ЧТО ПРОИСХОДИТ ВОКРУГ (обстановка, без реплик за персов)>\n${sc.summary.slice(0, 600)}\n</ЧТО ПРОИСХОДИТ ВОКРУГ>` : '';
+    const contextBlocks = [cityBlock, scenarioBlock, rosterBlock, aroundBlock].filter(Boolean).join('\n');
     const build = (strict = false) => buildAiCharInstruction(card, {
       messages: msgs,
       task: needTag ? imageTagTask(card, shownUser || 'пришли селфи', { strict, context: photoCtx })
-        : `Write the next 1–2 messages as ${card.name} only, reacting to the scene and to what just happened. Stay in character, do not repeat earlier lines, do not answer commands, and do NOT write for the player or for any other participant. Each line in <MESSAGES> belongs only to the name before the colon — never continue someone else's line as your own.`,
+        : characterOwnVoiceTask(card.name, { cityContext, brief }),
       withImageNote: needTag,
       withInitialMessages: false, // в сценарии не подмешиваем личный старт карточки и её инструкции «сохранять в лор»
-      extraNote: [
-        scenarioExtraNote(st, sc, { brief: true, speaker: card.name }),
-        charSynopsis(st, card.name, { partner: 'Игрок', extraPartners }),
-      ].filter(Boolean).join('\n\n'),
+      liveContext,
+      charStatPrompt: charSynopsis(st, card.name, { partner: 'Игрок', extraPartners }),
+      extraNote: `Контекст времени и места: ${clock(st)} · ${sc.place || st.place}`,
+      contextBlocks,
     });
     const startWith = `[[${card.name} (using the REMINDER)]]:`;
     const stopSequences = ['\n\n[[', '\n[['];
@@ -4323,7 +4372,7 @@ async function buildScenarioReplies(st, userText, job) {
     pushScenario(sc, card.name, reply);
     lines.push(`${isMulti ? '👥 ' : ''}${card.name}: ${reply}`);
     if (gen?.info) infos.push(gen.info);
-    if (!sender) { sender = card.name; senderLabel = `🎭 Сценарий · ${card.name}`; }
+    if (!sender) { sender = card.name; senderLabel = card.name; }
     sc.sinceSummary = (sc.sinceSummary || 0) + 1;
   }
   const lastIdx = active.findIndex(n => n.toLowerCase() === order[order.length - 1].toLowerCase());
@@ -4424,7 +4473,7 @@ function renderFeed() {
     meta.append(delBtn);
     d.append(meta);
     const body = document.createElement('div');
-    body.textContent = item.sender ? `👥 ${item.sender}: ${item.text}` : item.text;
+    body.textContent = item.sender ? `${item.sender}: ${item.text}` : item.text;
     d.append(body);
     if (item.photo?.dataUrl) {
       const img = document.createElement('img');
@@ -4565,6 +4614,91 @@ function renderKeyboardPreview(buttons) {
   }
 }
 
+// "/as Имя <текст>" — отправить реплику от имени персонажа в сценарии или общем чате.
+// Подпись в Telegram и ленте — только имя персонажа, без «Общий чат» / «Сценарий».
+function asGeneralTarget(st, arg) {
+  const known = [...new Set([
+    ...(st.generalParticipants || []),
+    ...Object.keys(cfg.createdCards || {}),
+    ...(backgroundCast.characters || []).map(c => c.name),
+    ...(encounterCast.characters || []).map(c => c.name),
+    'Кира', 'София',
+  ])].filter(Boolean);
+  const found = takeNameFromArg(arg, known);
+  if (found.name && !st.generalParticipants.some(n => n.toLowerCase() === found.name.toLowerCase())) {
+    st.generalParticipants.push(found.name);
+    if (!st.generalActive.some(n => n.toLowerCase() === found.name.toLowerCase())) st.generalActive.push(found.name);
+  }
+  return found;
+}
+async function sendAsCharacterLine(job, { isTest = false, tag = 'Telegram' } = {}) {
+  const st = getWorld(job.chatId);
+  const userText = String(job.text || '').trim();
+  const arg = commandArg(userText);
+  const mode = job.mode || st.mode || 'general';
+  const sc = scenarioState(st);
+  let pool;
+  if (mode === 'scenario') {
+    sc.stage = 'running';
+    if (!sc.participants.length) sc.participants = [...(st.generalParticipants || [])];
+    pool = scenarioActiveOf(st, sc).length ? scenarioActiveOf(st, sc) : sc.participants;
+  } else {
+    generalNormalize(st);
+    pool = (st.generalActive || []).length ? st.generalActive : st.generalParticipants;
+  }
+  const { name: known, rest } = mode === 'scenario'
+    ? takeNameFromArg(arg, pool.length ? pool : sc.participants)
+    : asGeneralTarget(st, arg);
+  const body = cleanMemoryText(rest);
+  let buttons;
+  if (!known || !body) {
+    st.lastResponse = `Укажите: /as ${(pool[0] || st.generalParticipants[0] || 'Кира')} <реплика от её имени>`;
+    st.section = mode;
+    buttons = deriveButtons({ section: mode, mode, text: st.lastResponse, state: mode === 'scenario' ? scenarioButtonState(st) : generalButtonState(st) });
+    addFeed({ kind: 'sys', tag: '🎭 От имени', text: st.lastResponse, chatId: job.chatId });
+    save();
+    return;
+  }
+  if (mode === 'scenario') {
+    pushScenario(sc, known, body);
+    const active = scenarioActiveOf(st, sc);
+    const idx = active.findIndex(n => n.toLowerCase() === known.toLowerCase());
+    if (idx >= 0) sc.activeIdx = (idx + 1) % active.length;
+  } else {
+    pushGeneralLine(st, `${known}: ${body}`, charLocation(st, known));
+    const active = st.generalActive.length ? st.generalActive : st.generalParticipants.slice(0, 1);
+    if (!active.some(n => n.toLowerCase() === known.toLowerCase())) active.push(known);
+    st.generalActive = active;
+    const idx = active.findIndex(n => n.toLowerCase() === known.toLowerCase());
+    if (idx >= 0) st.generalSpeakerIdx = (idx + 1) % active.length;
+  }
+  st.lastResponse = body;
+  st.section = mode;
+  const sender = known, senderLabel = known, replyTag = known;
+  buttons = deriveButtons({ section: mode, mode, text: st.lastResponse, state: mode === 'scenario' ? scenarioButtonState(st) : generalButtonState(st) });
+  save();
+  addFeed({ kind: '', tag: replyTag, text: st.lastResponse, sender, section: st.section, buttons, chatId: job.chatId });
+  if (!isTest && cfg.connected && cfg.workerUrl && cfg.bridgeToken && job.id) {
+    const scNow = scenarioState(st);
+    const payload = {
+      jobId: job.id, text: st.lastResponse, section: st.section, buttons, sender, senderLabel,
+      state: {
+        place: st.place, hour: st.hour, day: st.day,
+        generalParticipants: st.generalParticipants, generalActive: generalActiveNames(st),
+        generalBlind: generalBlindNames(st), generalEventLog: (st.generalEventLog || []).slice(-12),
+        scenario: { text: scNow.text, rules: scNow.rules || '', participants: scNow.participants, active: scenarioActiveOf(st, scNow), activeIdx: scNow.activeIdx, stage: scNow.stage, page: scNow.page || 0, place: scNow.place || st.place, summary: scNow.summary || '', beats: (scNow.beats || []).slice(-12), sinceSummary: scNow.sinceSummary || 0, speaker: scenarioSpeaker(scNow) },
+      },
+    };
+    await apiFetch(cfg.workerUrl.replace(/\/$/, '') + '/api/result', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: 'Bearer ' + cfg.bridgeToken },
+      body: JSON.stringify(payload),
+    });
+  }
+  renderState();
+  renderKeyboardPreview(buttons);
+}
+
 async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
   if (job.kind === 'forget') {
     applyForget(job);
@@ -4590,6 +4724,9 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
     const st = getWorld(job.chatId);
     const userText = String(job.text || '').trim();
     const mode = job.mode || 'city';
+    if ((mode === 'scenario' || mode === 'general') && AS_CHAR_CMDS.has(normalizeCommand(userText))) {
+      return await sendAsCharacterLine(job, { isTest, tag });
+    }
     st.mode = mode;
     if (job.character) st.character = job.character;
     if (mode === 'scenario' && job.scenario) {
@@ -4768,7 +4905,7 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
           label: `⏭ Далее · ${resp.sender || 'сцена'}`,
         };
         sender = resp.sender;
-        senderLabel = resp.sender ? `⏭ Далее · ${resp.sender}` : '⏭ Далее';
+        senderLabel = resp.sender || '⏭ Далее';
         photo = resp.photo;
         replyTag = '⏭ Далее';
       } else if (job.kind === 'scenreply' || job.kind === 'scenmulti' || cmd === '/scenreply' || cmd === '/scenmulti') {
@@ -4778,8 +4915,8 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
         info = resp.info;
         photo = resp.photo;
         sender = resp.sender;
-        senderLabel = resp.senderLabel;
-        replyTag = resp.sender ? `Сценарий · ${resp.sender}` : '🎬 Сценарий · все';
+        senderLabel = resp.sender || '🎬 Сценарий';
+        replyTag = resp.sender || '🎬 Сценарий';
       } else if (job.kind === 'reset' && job.resetScope === 'scenario') {
         st.lastResponse = '🎬 Сценарная память полностью очищена: сценарий, правила, участники, ходы, сводки, лор, события и личные памяти. Шаг 1: напишите, что видят все участники, или нажмите «🎲 Придумать сценарий».';
         st.section = 'scenario';
@@ -4848,7 +4985,7 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
           st.lastResponse = resp.text;
           replyTag = `🫂 Мини-диалог · ${resp.card.name}`;
           sender = resp.card.name;
-          senderLabel = `🫂 Мини-диалог · ${resp.card.name}`;
+          senderLabel = resp.card.name;
           info = resp.info;
           photo = resp.photo;
         }
@@ -4864,7 +5001,7 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
           const cr = cleanMemoryText(blindReact.text);
           if (cr) pushGeneralLine(st, `${blindReact.card.name}: ${cr}`);
           sender = blindReact.card.name;
-          senderLabel = `🙈 Общий чат · ${blindReact.card.name} (только сценарий)`;
+          senderLabel = blindReact.card.name;
         }
       } else if (['/genscenario', '/genscen', '/общийсценарий', '/задача'].includes(cmd) && /^auto\b/i.test(arg.trim())) {
         const idea = arg.trim().replace(/^auto\b/i, '').trim();
@@ -4952,7 +5089,7 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
           st.lastResponse = resp.text;
           replyTag = `Общий чат · ${resp.card.name}`;
           sender = resp.card.name;
-          senderLabel = `👥 Общий чат · ${resp.card.name} (ход по кнопке)`;
+          senderLabel = resp.card.name;
           info = resp.info;
           photo = resp.photo;
         }
@@ -5019,7 +5156,7 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
           replyTag = `Общий чат · ${resp.card.name}`;
           if (!resp.blindHint && !resp.notNearby) {
             sender = resp.card.name;
-            senderLabel = `👥 Общий чат · ${resp.card.name}` + (resp.promoted ? ' ✨ активен' : '') + (resp.blind ? ' 🙈 только сценарий' : '');
+            senderLabel = resp.card.name;
           }
           info = resp.info;
           photo = resp.photo;
@@ -5396,7 +5533,7 @@ async function testMessage(text) {
   if (AS_CHAR_CMDS.has(cmd)) {
     const st = getWorld(chatId);
     generalNormalize(st);
-    const { name, rest } = takeNameFromArg(arg, st.generalParticipants);
+    const { name, rest } = asGeneralTarget(st, arg);
     const body = name ? rest : '';
     if (!name || !body) {
       addFeed({ kind: 'sys', tag: '🎭 От имени', text: `Укажите: /as ${st.generalParticipants[0] || 'Кира'} <реплика от её имени>`, chatId });

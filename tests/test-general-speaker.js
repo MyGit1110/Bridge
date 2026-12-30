@@ -41,7 +41,7 @@ await hub.handleText('42', 'Привет всем, что происходит?'
 const job = await pollReal();
 await hub.submitResult({ jobId: job.id, text: 'Мы в парке, чем займёмся?', section: 'char', sender: 'Кира' });
 let msg = sent.filter(m => m.method === 'editMessageText').slice(-1)[0];
-assert(msg.body.text.includes('<b>👥 Общий чат · Кира</b>: Мы в парке'), 'нет имени спикера в общем чате');
+assert(msg.body.text.includes('<b>Кира</b>: Мы в парке'), 'нет имени спикера в общем чате');
 let st = await hub.withState(() => ({ ...hub.chat('42') }));
 assert(st.lastResponse === 'Мы в парке, чем займёмся?', 'префикс попал в lastResponse');
 assert(st.messageMemory[msg.id]?.replyText === 'Мы в парке, чем займёмся?', 'префикс попал в память сообщений');
@@ -52,6 +52,6 @@ await hub.handleText('42', '/image селфи', 103);
 const imgJob = await pollReal();
 await hub.submitResult({ jobId: imgJob.id, text: 'Лови.', section: 'char', sender: 'София', photoBase64: btoa('fakejpeg') });
 let photo = sent.filter(m => m.method === 'sendPhoto').slice(-1)[0];
-assert(photo.body.caption.includes('<b>👥 Общий чат · София</b>: Лови.'), 'нет имени спикера на фото');
+assert(photo.body.caption.includes('<b>София</b>: Лови.'), 'нет имени спикера на фото');
 
 return { ok: true, sent: sent.length };

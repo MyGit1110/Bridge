@@ -46,9 +46,9 @@ assert(lastText().includes('Следующим в сценарии ответи�
 await hub.handleText(chatId, '/scennext София подойди к окну', 7);
 job = await pollJob();
 assert(job.kind === 'scennext' && job.forceSpeaker === 'София' && job.text.includes('подойди к окну'), 'воркер /scennext Имя не передал forceSpeaker: ' + JSON.stringify(job));
-await hub.submitResult({ jobId: job.id, text: 'Окно приоткрылось', section: 'scenario', sender: 'София', senderLabel: '🎭 Сценарий · София' });
+await hub.submitResult({ jobId: job.id, text: 'Окно приоткрылось', section: 'scenario', sender: 'София', senderLabel: 'София' });
 await hub.handleText(chatId, '/scenreply Кира', 8);
 job = await pollJob();
 assert(job.kind === 'scenreply' && job.forceSpeaker === 'Кира', 'воркер /scenreply Имя не передал forceSpeaker: ' + JSON.stringify(job));
-await hub.submitResult({ jobId: job.id, text: 'Кира: у окна', section: 'scenario', sender: 'Кира', senderLabel: '🎭 Сценарий · Кира' });
+await hub.submitResult({ jobId: job.id, text: 'Кира: у окна', section: 'scenario', sender: 'Кира', senderLabel: 'Кира' });
 globalThis.fetch = realFetch;

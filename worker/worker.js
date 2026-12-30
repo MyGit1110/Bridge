@@ -789,7 +789,7 @@ function respondLocally(commandText, st) {
     const line = who === 'Кира'
       ? 'бля, опять ты 😏 ну давай, пиши, я на связи'
       : who === 'София' ? 'Привет. Я София. Да, та самая, про которую Амина наверняка уже рассказала лишнего.' : `Привет, тут ${who}.`;
-    return { text: `👥 <b>Общий чат · ${escHtml(who)}</b>: ${line}`, section: 'char', isHtml: true };
+    return { text: `<b>${escHtml(who)}</b>: ${line}`, section: 'char', isHtml: true };
   }
   if (!st.openPlaces?.length) st.openPlaces = [...MINI_LOCATIONS];
   if (!st.history) st.history = [];
@@ -1082,7 +1082,7 @@ export class BridgeHub {
       };
     });
     let res;
-    const senderPrefix = sender ? `<b>${escHtml(senderLabel || '👥 Общий чат · ' + sender)}</b>: ` : '';
+    const senderPrefix = sender ? `<b>${escHtml(senderLabel || sender)}</b>: ` : '';
     if (photoBase64) {
       if (prepared.targetId) await tg(this.env.BOT_TOKEN, 'deleteMessage', { chat_id: chatId, message_id: prepared.targetId });
       res = await tgPhoto(this.env.BOT_TOKEN, chatId, photoBase64, {

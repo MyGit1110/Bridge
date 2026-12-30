@@ -83,18 +83,18 @@ assert(lastText().includes('<b>🎬 Сценарий</b>: Дверь кафе'),
 await hub.handleText('42', '/scenreply', 8);
 job = await pollJob();
 assert(job.kind === 'scenreply' && job.character === 'Кира' && job.scenario.speaker === 'Кира', 'первый ответ не от Киры');
-await hub.submitResult({ jobId: job.id, text: 'Кира: Ну привет.', section: 'scenario', sender: 'Кира', senderLabel: '🎭 Сценарий · Кира', state: { scenario: { active: ['Кира', 'София'], activeIdx: 1, stage: 'running', participants: ['Кира', 'София'] } } });
-assert(lastText().includes('<b>🎭 Сценарий · Кира</b>') && lastText().includes('Кира: Ну привет.'), 'нет имени Киры в ответе');
+await hub.submitResult({ jobId: job.id, text: 'Кира: Ну привет.', section: 'scenario', sender: 'Кира', senderLabel: 'Кира', state: { scenario: { active: ['Кира', 'София'], activeIdx: 1, stage: 'running', participants: ['Кира', 'София'] } } });
+assert(lastText().includes('<b>Кира</b>') && lastText().includes('Кира: Ну привет.'), 'нет имени Киры в ответе');
 await hub.handleText('42', '/scenreply', 9);
 job = await pollJob();
 assert(job.character === 'София', 'не ротировался спикер на Софию');
-await hub.submitResult({ jobId: job.id, text: 'София: Привет, я София.', section: 'scenario', sender: 'София', senderLabel: '🎭 Сценарий · София', state: { scenario: { active: ['Кира', 'София'], activeIdx: 0, stage: 'running', participants: ['Кира', 'София'] } } });
+await hub.submitResult({ jobId: job.id, text: 'София: Привет, я София.', section: 'scenario', sender: 'София', senderLabel: 'София', state: { scenario: { active: ['Кира', 'София'], activeIdx: 0, stage: 'running', participants: ['Кира', 'София'] } } });
 
 // 7. «Далее» = ход сцены + ответ следующего активного участника
 await hub.handleText('42', '/scennext', 10);
 job = await pollJob();
 assert(job.kind === 'scennext' && job.character === 'Кира', 'scennext не даёт ход Кире');
-await hub.submitResult({ jobId: job.id, text: '🎬 Сценарий\nВ кафе погас свет.\n\nКира: Подожди секунду.', section: 'scenario', sender: 'Кира', senderLabel: '⏭ Далее · Кира', state: { scenario: { active: ['Кира', 'София'], activeIdx: 1, stage: 'running', participants: ['Кира', 'София'] } } });
+await hub.submitResult({ jobId: job.id, text: '🎬 Сценарий\nВ кафе погас свет.\n\nКира: Подожди секунду.', section: 'scenario', sender: 'Кира', senderLabel: 'Кира', state: { scenario: { active: ['Кира', 'София'], activeIdx: 1, stage: 'running', participants: ['Кира', 'София'] } } });
 
 // 8. Строгий активный чат / сводка / multiple / сброс
 await hub.handleText('42', '/scenstatus София', 11);
