@@ -160,6 +160,7 @@ const HELP_TEXT = [
   '📊 /stats [Имя] — таблица характеристик персонажей (настроение, похоть, раскрепощённость, карма, похуй, желание, очки)',
   '🎬 /scenario [текст|auto] — сценарный режим в два шага: 1) «Видно всем» → 2) «Правила сценария» (/scenrules) → участники; /scenadd, /scenstart, /scenrun, /scenreply, /scenmulti, /scenreset',
   '⏭ /scennext [направление] — сцена делает один ход и отвечает следующий активный участник; /scenrun — только сцена; /scenmulti — каждый активный по очереди; /scenstatus Имя — активный чат; /scensummary — сводка «что происходит вокруг»; /scenadd <любое имя> — добавить участника',
+  '🎭 /as Имя <текст> — написать реплику от имени участника сценария (или /scenas в общем чате); /scenwho Имя — сделать этого участника следующим ответившим; /scennext Имя [направление] и /scenreply Имя — дать ход конкретному участнику',
   '🎯 /gm [Roleplayer|Ведущий|clear] — пробный ведущий сцены (только инструкция ведущему, без параметров)',
   'В режиме персонажа любой свободный текст — реплика ему.',
 ].join('\n');
@@ -202,6 +203,8 @@ const COMMAND_SECTION = {
   '/scenreply': 'scenario', '/scenmulti': 'scenario', '/scenreset': 'scenario',
   '/scenrules': 'scenario', '/правиласценария': 'scenario',
   '/scennext': 'scenario', '/далее': 'scenario', '/next': 'scenario', '/следующий': 'scenario', '/шаг': 'scenario',
+  '/as': 'scenario', '/sayas': 'scenario', '/отимени': 'scenario', '/отперса': 'scenario', '/заперса': 'scenario', '/scenas': 'scenario', '/scenasay': 'scenario',
+  '/scenwho': 'scenario', '/scenspeaker': 'scenario', '/scenturn': 'scenario', '/следующийперс': 'scenario', '/scennextwho': 'scenario',
   '/gm': 'scenario', '/ведущий': 'scenario',
   '/scenstatus': 'scenario', '/scenactive': 'scenario', '/scenpassive': 'scenario', '/scenchat': 'scenario', '/состав': 'scenario',
   '/scensummary': 'scenario', '/scensum': 'scenario', '/сводка': 'scenario',
@@ -222,6 +225,8 @@ const CHAR_CONTROL_COMMANDS = new Set(['/city', '/char', '/who', '/auto', '/proa
   '/scenario', '/сценарий', '/scene', '/scenadd', '/scenstart', '/scenrun', '/scenreply', '/scenmulti', '/scenreset',
   '/scenrules', '/правиласценария',
   '/scennext', '/далее', '/next', '/следующий', '/шаг', '/scenstatus', '/scenactive', '/scenpassive', '/scenchat', '/состав',
+  '/as', '/sayas', '/отперса',  '/scenas', '/scenasay',
+  '/scenwho', '/scenspeaker', '/scenturn', '/следующийперс', '/scennextwho',
   '/scensummary', '/scensum', '/сводка', '/scenpage', '/scennextpage', '/scenprevpage', '/ещё', '/назад']);
 const CHARACTERS = {
   'кира': 'Кира',
@@ -253,6 +258,8 @@ const CHAR_CONTROL_COMMANDS_EXTRA = new Set(['/prompt', '/view', '/initiative', 
 const SCENARIO_CMD_SET = new Set(['/scenario', '/сценарий', '/scene', '/scenadd', '/scenstart', '/scenrun', '/scenreply', '/scenmulti', '/scenreset',
   '/scenrules', '/правиласценария',
   '/scennext', '/далее', '/next', '/следующий', '/шаг', '/scenstatus', '/scenactive', '/scenpassive', '/scenchat', '/состав',
+  '/as', '/sayas', '/отперса',  '/scenas', '/scenasay',
+  '/scenwho', '/scenspeaker', '/scenturn', '/следующийперс', '/scennextwho',
   '/scensummary', '/scensum', '/сводка', '/scenpage', '/scennextpage', '/scenprevpage', '/ещё', '/назад']);
 const MINI_LOCATIONS = ['Общежитие','Кампус','Университет','Библиотека','Школа','Бар','Кафе','Кино','Музей','Клуб','Рынок','Парк','Набережная','Пляж','Вокзал','Больница','Отель','Улица','Дом','Двор','Дача','Подвал','Крыша дома','Стадион','Ресторан','Магазин','Офис','Храм','Торговый центр','Актовый зал'];
 const MINI_PEOPLE = ['Катя Римова','Амина Котова','Алина Соколова','Софья Громова','Артём Власов','Максим Орлов','Егор Лебедев','Полина Крылова','Дарья Миронова','Илья Морозов','Марина Волкова','Ксения Павлова','Кира','София'];
@@ -264,6 +271,22 @@ function normalizeCommand(text) {
 }
 function commandArg(text) {
   return String(text || '').trim().replace(/^\/[a-zA-Zа-яА-ЯёЁ0-9_]+\s*/, '').trim();
+}
+const AS_CHAR_CMDS = new Set(['/as', '/sayas', '/отперса', '/отлица', '/scenas', '/scenasay']);
+const SCEN_WHO_CMDS = new Set(['/scenwho', '/scenspeaker', '/scenturn', '/следующийперс', '/scennextwho']);
+function takeNameFromArg(arg, names) {
+  const raw = String(arg || '').trim();
+  const sorted = (names || []).slice().sort((a, b) => b.length - a.length);
+  for (const n of sorted) {
+    const m = raw.match(new RegExp('^' + escapeRe(n) + '(?=$|[\\s,.:!?—–-])', 'iu'));
+    if (m) {
+      const real = names.find(x => x.toLowerCase() === n.toLowerCase());
+      return { name: real, rest: raw.slice(m[0].length).replace(/^[\s,.:—–-]+/, '').trim() };
+    }
+  }
+  const first = raw.split(/[\s,.:!?]/)[0];
+  const real = first && names.find(x => x.toLowerCase() === first.toLowerCase());
+  return real ? { name: real, rest: raw.slice(first.length).replace(/^[\s,.:—–-]+/, '').trim() } : { name: '', rest: raw };
 }
 function escHtml(s) {
   return String(s ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
@@ -355,8 +378,7 @@ const GENERAL_ROSTER_CMDS = new Set([
   '/story', '/сюжет', '/продолжить',
   '/side', '/mini', '/sidechat', '/мини', '/минидиалог', '/отдельныйдиалог',
   '/sidejoin', '/sideleave', '/sidesay', '/sidestatus', '/sideend', '/endside', '/exitmini', '/выйтиизмини',
-  '/gensay', '/genreply', '/ответитьза', '/заперса', '/отимени',
-  '/genauto', '/автособытия',
+  '/gensay', '/genreply', '/ответитьза',  '/genauto', '/автособытия',
   '/create', '/gencreate', '/создать', '/персонаж',
   '/background', '/bg', '/фон', '/cast',
   '/genscenario', '/genscen', '/общийсценарий', '/задача',
@@ -925,14 +947,14 @@ export class BridgeHub {
     const inactive = sc.participants.filter(n => !(sc.active || []).some(a => a.toLowerCase() === n.toLowerCase()));
     return `🎬 <b>Сценарий в работе</b>\n${esc(scenarioShortLine(sc.text, 180))}\n🗣 <b>Активный чат:</b> ${(sc.active || []).map(esc).join(', ') || '—'}${inactive.length ? `\n👀 <b>Не в активном чате:</b> ${inactive.map(esc).join(', ')}` : ''}\nСледующий ответ: <b>${esc(sc.speaker || sc.participants[0] || '—')}</b>\nКнопки: «⏭ Далее» (ход сцены + ответ следующего), «💬 Ответ», «🎬 Только сцена», «🎭 Все ответят» (каждый активный по очереди).`;
   }
-  async enqueueScenario(chatId, text, kind, userMessageId = null) {
+  async enqueueScenario(chatId, text, kind, userMessageId = null, extra = {}) {
     const snap = await this.withState(() => {
       const s = this.chat(chatId);
       s.mode = 'scenario'; s.section = 'scenario'; s.lastActivity = Date.now();
       return this.scenarioSnapshot(s);
     });
     return this.enqueue(chatId, text, {
-      mode: 'scenario', character: snap.speaker, kind, userMessageId, scenario: snap,
+      mode: 'scenario', character: snap.speaker, kind, userMessageId, scenario: snap, ...extra,
     });
   }
   _takeNextJob() {
@@ -1113,14 +1135,14 @@ export class BridgeHub {
     }
     return last;
   }
-  async enqueue(chatId, text, { mode, character, kind = 'message', userMessageId = null, resetScope = '', start = false, scenario = null, general = null } = {}) {
+  async enqueue(chatId, text, { mode, character, kind = 'message', userMessageId = null, resetScope = '', start = false, scenario = null, general = null, forceSpeaker = null } = {}) {
     const st = this.chat(chatId);
     if (userMessageId) trackUserMemory(st, userMessageId, { userText: text, mode: mode || st.mode, character: character || st.character });
     const job = {
       id: crypto.randomUUID(), chatId, text,
       mode: mode || st.mode, character: character || st.character,
         section: st.mode === 'scenario' ? 'scenario' : st.mode === 'character' ? 'char' : detectSection(text, '', st.section),
-        kind, ts: Date.now(), placeholderId: null, userMessageId, resetScope, start, scenario,
+        kind, ts: Date.now(), placeholderId: null, userMessageId, resetScope, start, scenario, forceSpeaker,
         general: general || ((mode || st.mode) === 'general'
           ? { participants: generalActiveNames(st).concat(generalPassiveNames(st)), active: generalActiveNames(st), blind: (st.generalBlind || []).slice(),
               created: (st.generalCreated || []).slice(), eventChars: (st.generalEventChars || []).slice(),
@@ -1331,11 +1353,68 @@ export class BridgeHub {
         section: 'scenario', isHtml: true, mode: 'scenario',
       });
     }
-    if (['/scennext', '/далее', '/next', '/следующий', '/шаг'].includes(cmd)) return this.enqueueScenario(chatId, text, 'scennext', userMessageId);
+    if (AS_CHAR_CMDS.has(cmd)) {
+      const parts = await this.withState(() => {
+        const s = this.chat(chatId);
+        const { name, rest } = takeNameFromArg(arg, s.scenario.participants || []);
+        if (!name || !rest) return null;
+        if (!Array.isArray(s.scenario.dialogue)) s.scenario.dialogue = [];
+        const clean = String(rest).replace(/\s+/g, ' ').trim().slice(0, 1500);
+        s.scenario.dialogue.push(`${name}: ${clean}`);
+        const active = (s.scenario.active?.length ? s.scenario.active : s.scenario.participants) || [];
+        const idx = active.findIndex(n => n.toLowerCase() === name.toLowerCase());
+        s.scenario.activeIdx = idx >= 0 ? (idx + 1) % active.length : (s.scenario.activeIdx || 0);
+        return { name, clean, next: active[(s.scenario.activeIdx || 0) % Math.max(1, active.length)] || '—' };
+      });
+      if (!parts) {
+        const cur = await this.withState(() => this.chat(chatId));
+        return this.deliver(chatId, `Укажите: <code>/as ${escHtml((cur.scenario.participants || [])[0] || 'Кира')} &lt;реплика&gt;</code>\nУчастники: ${(cur.scenario.participants || []).map(escHtml).join(', ') || 'не выбраны'}`, { section: 'scenario', isHtml: true, mode: 'scenario' });
+      }
+      return this.deliver(chatId, `🎭 <b>От имени ${escHtml(parts.name)}</b> записано:\n${escHtml(parts.name)}: ${escHtml(parts.clean)}\nСледующий ответ: <b>${escHtml(parts.next)}</b>`, { section: 'scenario', isHtml: true, mode: 'scenario' });
+    }
+    if (SCEN_WHO_CMDS.has(cmd)) {
+      const res = await this.withState(() => {
+        const s = this.chat(chatId);
+        const active = s.scenario.active?.length ? s.scenario.active : s.scenario.participants || [];
+        const { name } = takeNameFromArg(arg, active);
+        if (!name) return null;
+        const list = active.includes(name) ? active : [...active, name];
+        s.scenario.active = list;
+        s.scenario.activeIdx = list.findIndex(n => n.toLowerCase() === name.toLowerCase());
+        return { name, active: list };
+      });
+      if (!res) return this.deliver(chatId, 'Укажите участника: <code>/scenwho Имя</code>', { section: 'scenario', isHtml: true, mode: 'scenario' });
+      return this.deliver(chatId, `🎯 Следующим в сценарии ответит: <b>${escHtml(res.name)}</b>\nАктивный чат: 🗣 ${res.active.map(escHtml).join(', ')}\n«⏭ Далее» / <code>/scennext</code> теперь даст ход ${escHtml(res.name)}.`, { section: 'scenario', isHtml: true, mode: 'scenario' });
+    }
+    if (['/scennext', '/далее', '/next', '/следующий', '/шаг'].includes(cmd)) {
+      const active = s1.scenario.active?.length ? s1.scenario.active : s1.scenario.participants || [];
+      const { name, rest } = takeNameFromArg(arg, active);
+      if (name) {
+        await this.withState(() => {
+          const s = this.chat(chatId);
+          const list = s.scenario.active?.length ? s.scenario.active : s.scenario.participants;
+          s.scenario.activeIdx = list.findIndex(n => n.toLowerCase() === name.toLowerCase());
+        });
+        return this.enqueueScenario(chatId, `/scennext ${rest}`.trim(), 'scennext', userMessageId, { forceSpeaker: name });
+      }
+      return this.enqueueScenario(chatId, text, 'scennext', userMessageId);
+    }
     if (['/scensummary', '/scensum', '/сводка'].includes(cmd)) return this.enqueueScenario(chatId, cmd, 'scensummary', userMessageId);
     if (cmd === '/scenrun') return this.enqueueScenario(chatId, cmd, 'scenrun', userMessageId);
     if (cmd === '/scenmulti') return this.enqueueScenario(chatId, cmd, 'scenmulti', userMessageId);
-    if (cmd === '/scenreply') return this.enqueueScenario(chatId, '(ответ от имени текущего персонажа)', 'scenreply', userMessageId);
+    if (cmd === '/scenreply') {
+      const active = s1.scenario.active?.length ? s1.scenario.active : s1.scenario.participants || [];
+      const { name } = takeNameFromArg(arg, active);
+      if (name) {
+        await this.withState(() => {
+          const s = this.chat(chatId);
+          const list = s.scenario.active?.length ? s.scenario.active : s.scenario.participants;
+          s.scenario.activeIdx = list.findIndex(n => n.toLowerCase() === name.toLowerCase());
+        });
+        return this.enqueueScenario(chatId, `(ответ от имени ${name})`, 'scenreply', userMessageId, { forceSpeaker: name });
+      }
+      return this.enqueueScenario(chatId, '(ответ от имени текущего персонажа)', 'scenreply', userMessageId);
+    }
     return this.enqueueScenario(chatId, text, 'scenreply', userMessageId);
   }
   async handleUpdate(update) {
@@ -1885,7 +1964,9 @@ export default {
         { command: 'genscenario', description: 'Сценарий/задача для общего чата' },
         { command: 'games', description: 'Лор игр и фетишей: выбрать игру/фетиш для сценария' },
         { command: 'scenario', description: 'Сценарный режим: сценарий → участники → ход' },
-        { command: 'scennext', description: 'Далее: ход сцены + ответ следующего участника' },
+        { command: 'scennext', description: 'Далее: ход сцены + ответ следующего участника (можно /scennext Имя)' },
+        { command: 'as', description: 'Написать от имени участника: /as Имя текст' },
+        { command: 'scenwho', description: 'Сделать участника следующим ответившим: /scenwho Имя' },
         { command: 'scenstatus', description: 'Кто в активном чате сценария' },
         { command: 'scensummary', description: 'Сводка «что происходит вокруг»' },
         { command: 'scenmulti', description: 'Все активные отвечают по очереди' },
