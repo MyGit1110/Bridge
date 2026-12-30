@@ -411,6 +411,7 @@ function createFromBackground(st, name) {
 }
 function saveCreatedCard(card) {
   if (!card?.name) return;
+  if (EXACT_CARD_FILES[card.name.trim().toLowerCase()] && !card.userEdited) return;
   const oldPrompt = String(card.imagePrompt || '');
   const fixed = ensureCardImagePrompt(card);
   if (fixed) {
@@ -676,6 +677,7 @@ function editCreatedCharacter(st, arg) {
     const m = chunk.match(/^([^:]{2,40}):\s*([\s\S]+)$/);
     if (!m) { notes.push(`не распознано «${chunk.slice(0, 50)}» (нужно «Поле: значение»)`); continue; }
     notes.push(applyCardField(st, card, m[1], m[2]));
+    card.userEdited = true;
   }
   const current = cfg.createdCards?.[card.name] || card;
   return `✅ Карточка «${current.name}» обновлена: ${notes.join('; ')}\n\n` + createdCardView(current);
@@ -1256,7 +1258,7 @@ function cleanScenarioHistory(messages) {
 // Полная очистка сценарной памяти: сценарий, правила, ходы, сводки, общая лента,
 // лор, события и память персонажей — чтобы старый сценарий не протекал в новый.
 function clearScenarioMemory(st) {
-  st.scenario = { text: '', rules: '', userSetup: '', outline: [], participants: [], active: [], activeIdx: 0, stage: 'scenario', messages: [], beats: [], summary: '', summaries: [], sinceSummary: 0, page: 0, place: '', speaker: '' };
+  st.scenario = { text: '', rules: '', userSetup: '', outline: [], participants: [], active: [], activeIdx: 0, stage: 'scenario', messages: [], dialogue: [], leading: '', beats: [], summary: '', summaries: [], sinceSummary: 0, page: 0, place: '', speaker: '' };
   st.generalScenario = '';
   st.generalScenarioRules = '';
   st.generalScenarioBrief = '';
@@ -1269,6 +1271,7 @@ function clearScenarioMemory(st) {
   st.generalBlind = [];
   st.generalAuto = false;
   st.generalLastEventAt = 0;
+  st.gmLeading = '';
   st.gamesLoreSeeded = false;
   st.activeGame = '';
   st.activeFetish = '';
@@ -1333,12 +1336,69 @@ const CARD_FILE_BY_NAME = {
   'image generator': 'image-generator', 'генератор': 'image-generator',
   'img': 'image-generator', 'image': 'image-generator',
 };
+const EXACT_CARD_FILES = {
+  'кира': 'kira', 'софия': 'sofia', 'sophia': 'sophia-en',
+  'тарквин': 'tarkvin', 'морвенна': 'morvenna', 'элария': 'elaria',
+  'dungeon master': 'dungeon-master', 'the sex game sweat': 'sex-game-sweat',
+  'neptune': 'neptune', 'succubus curse rpg': 'succubus-curse',
+  'the ferma': 'ferma', 'morana': 'morana',
+};
+const EXACT_CARD_CACHE = {};
+async function loadExactCard(file, name) {
+  if (!EXACT_CARD_CACHE[file]) {
+    const resp = await fetch(`src/characters/${file}.json`);
+    if (!resp.ok) return null;
+    EXACT_CARD_CACHE[file] = stripCardCensorship(await resp.json());
+  }
+  const card = { ...EXACT_CARD_CACHE[file], key: file };
+  characterCards[name] = card;
+  return card;
+}
 function cardFileForName(name) {
   const k = String(name || '').trim().toLowerCase();
   if (CARD_FILE_BY_NAME[k]) return CARD_FILE_BY_NAME[k];
   return /кира/i.test(k) ? 'kira' : /софи/i.test(k) ? 'sofia'
     : /тарквин/i.test(k) ? 'tarkvin' : /морвенна/i.test(k) ? 'morvenna'
     : /элария/i.test(k) ? 'elaria' : 'image-generator';
+}
+// Пробные ведущие (каточки из ai-character-chat) — только инструкция ведущему сцены/событий.
+// Никаких параметров,ulfonic/списков участников и памяти персонажей они не получают.
+const LEADING_CARDS = {
+  'roleplayer': 'gm-roleplayer',
+  'ведущий': 'gm-vedushchiy',
+  'gm': 'gm-vedushchiy',
+  'ведущая': 'gm-vedushchiy',
+};
+const LEADING_LIST = ['Roleplayer', 'Ведущий'];
+const LEADING_CACHE = {};
+async function getScenarioLeadingCard(raw) {
+  const key = String(raw || '').trim().toLowerCase();
+  const file = LEADING_CARDS[key];
+  if (!file) return null;
+  if (!LEADING_CACHE[file]) {
+    const resp = await fetch(`src/characters/${file}.json`);
+    if (!resp.ok) return null;
+    LEADING_CACHE[file] = await resp.json();
+  }
+  return LEADING_CACHE[file];
+}
+async function applyLeadingSelection(st, raw) {
+  const arg = String(raw || '').trim();
+  const low = arg.toLowerCase();
+  const current = scenarioState(st).leading || st.gmLeading || 'не выбран';
+  if (!arg || ['list', '?', 'список', 'help'].includes(low)) {
+    return { text: `🎭 Ведущий (пробные карточки без параметров и лишних полей):\n• /gm Roleplayer — «Roleplayer»: ровно 3 предложения, реплики/мысли/действия, реализм-ролеплей\n• /gm Ведущий — «Ведущий»: 8 номеров, таймер, сигналы Стоп/Жёлтый/Зелёный, расписание этапов\n• /gm clear — убрать ведущего\nТекущий: ${current}` };
+  }
+  if (['clear', 'off', 'none', 'нет', 'убрать', 'сброс'].includes(low)) {
+    scenarioState(st).leading = '';
+    st.gmLeading = '';
+    return { text: '🎭 Ведущий отключён: ходы сцены снова пишет базовый режиссёр.' };
+  }
+  const card = await getScenarioLeadingCard(arg);
+  if (!card) return { text: '❌ Нет пробной карточки ведущего с таким именем. Доступны: /gm Roleplayer, /gm Ведущий, /gm clear.' };
+  scenarioState(st).leading = card.name;
+  st.gmLeading = card.name;
+  return { card, text: `🎭 Ведущий «${card.name}» включён: ${(card.roleInstruction || '').length} симв. инструкции, ${(card.reminderMessage || '').length} симв. ремайндера. Параметры, состав участников и память не менялись.` };
 }
 function findBackground(name) {
   const q = String(name || '').trim().toLowerCase();
@@ -1838,6 +1898,7 @@ async function fetchCardFromShareUrl(url) {
   return normalizeCard(data);
 }
 function cacheDynamicCard(card, url = '') {
+  if (EXACT_CARD_FILES[String(card.name || '').trim().toLowerCase()] && !card.userEdited) return card;
   const key = card.name;
   const entry = { card, fetchedAt: Date.now(), shareUrl: url || card.shareUrl || '' };
   cfg.dynamicCards[key] = entry;
@@ -1847,6 +1908,14 @@ function cacheDynamicCard(card, url = '') {
 }
 async function getCharacter(name, { force = false } = {}) {
   const key = String(name || 'Кира');
+  const exactFile = EXACT_CARD_FILES[key.trim().toLowerCase()];
+  if (exactFile && !force) {
+    const userEdited = cfg.createdCards?.[key];
+    if (!userEdited?.userEdited) {
+      const exactCard = await loadExactCard(exactFile, key);
+      if (exactCard) return exactCard;
+    }
+  }
   if (!force && cfg.createdCards?.[key]) {
     const card = stripCardCensorship({ ...cfg.createdCards[key] });
     characterCards[key] = card;
@@ -3574,16 +3643,18 @@ async function buildSmsResponse(st, name, body, job) {
 // --- Отдельный сценарный режим: сценарий → участники → ходы сценария / реплики персов ---
 function scenarioState(st) {
   if (!st.scenario || typeof st.scenario !== 'object') {
-    st.scenario = { text: '', rules: '', userSetup: '', outline: [], participants: [], active: [], activeIdx: 0, stage: 'scenario', messages: [], beats: [], summary: '', summaries: [], sinceSummary: 0, page: 0, place: '' };
+    st.scenario = { text: '', rules: '', userSetup: '', outline: [], participants: [], active: [], activeIdx: 0, stage: 'scenario', messages: [], dialogue: [], leading: '', beats: [], summary: '', summaries: [], sinceSummary: 0, page: 0, place: '' };
   }
   if (typeof st.scenario.rules !== 'string') st.scenario.rules = '';
   if (typeof st.scenario.userSetup !== 'string') st.scenario.userSetup = '';
+  if (typeof st.scenario.leading !== 'string') st.scenario.leading = '';
   if (!Array.isArray(st.scenario.outline)) st.scenario.outline = [];
   if (!Array.isArray(st.scenario.participants)) st.scenario.participants = [];
   if (!Array.isArray(st.scenario.active)) st.scenario.active = [];
   if (!Array.isArray(st.scenario.beats)) st.scenario.beats = [];
   if (!Array.isArray(st.scenario.summaries)) st.scenario.summaries = [];
   if (!Array.isArray(st.scenario.messages)) st.scenario.messages = [];
+  if (!Array.isArray(st.scenario.dialogue)) st.scenario.dialogue = [];
   if (typeof st.scenario.activeIdx !== 'number') st.scenario.activeIdx = 0;
   if (typeof st.scenario.sinceSummary !== 'number') st.scenario.sinceSummary = 0;
   if (typeof st.scenario.page !== 'number') st.scenario.page = 0;
@@ -3617,6 +3688,7 @@ function scenarioButtonState(st) {
     candidates: scenarioCandidateChars(st), page: sc.page || 0,
     activeIdx: sc.activeIdx || 0, place: sc.place || st.place,
     rules: sc.rules || '',
+    leading: sc.leading || '',
   };
 }
 function scenarioCandidateChars(st) {
@@ -3669,15 +3741,23 @@ function cleanScenarioText(text, name) {
     .replace(/^👥\s*[^:]+:\s*/, '')
     .replace(/\n\[\[[\s\S]*$/, '').trim();
 }
+// Сценарная память (sc.messages / outline / beats / summary) хранит ТОЛЬКО ходы и сводки ведущего.
+// Реплики игрока и персонажей живут отдельно в sc.dialogue и нужны лишь для промта ответа персонажа.
 function pushScenario(sc, name, text) {
   const clean = cleanMemoryText(text);
   if (!name || !clean) return;
-  sc.messages.push(`${name}: ${clean}`);
-  if (sc.messages.length > 32) sc.messages.splice(0, sc.messages.length - 32);
-  if (name === 'Сценарий') {
-    const bullet = conciseBeat(clean, 160);
-    if (bullet) sc.outline = [...(sc.outline || []), bullet].slice(-14);
+  if (name === 'Сценарий' || name === 'Сводка') {
+    sc.messages.push(`${name}: ${clean}`);
+    if (sc.messages.length > 32) sc.messages.splice(0, sc.messages.length - 32);
+    if (name === 'Сценарий') {
+      const bullet = conciseBeat(clean, 160);
+      if (bullet) sc.outline = [...(sc.outline || []), bullet].slice(-14);
+    }
+    return;
   }
+  if (!Array.isArray(sc.dialogue)) sc.dialogue = [];
+  sc.dialogue.push(`${name}: ${clean}`);
+  if (sc.dialogue.length > 40) sc.dialogue.splice(0, sc.dialogue.length - 40);
 }
 async function scenarioCardFor(name, st) {
   const cached = cfg.dynamicCards?.[name]?.card;
@@ -4014,9 +4094,25 @@ async function buildBlindScenarioReply(st, name = '') {
   const reply = String(gen?.text || '').replace(new RegExp('^\\[\\[' + escapeRe(card.name) + '[^\\]]*\\]\\]:\\s*', 'i'), '').replace(/\n\[\[[\s\S]*$/, '').trim();
   return { text: reply || `${card.name} молча смотрит в окно.`, card, info: gen?.info || null };
 }
-// Ход «Сценария» по образцу режиссёра сюжета из базового редактора:
-// ОДИН новый шаг в настоящем времени, ТОЛЬКО сцена/обстановка/событие вокруг,
-// без реплик, мыслей и действий за персонажей, без повторов предыдущих ходов.
+// Убираем повторы и «воду» из сценария/правил/инструкции ведущего перед отправкой модели.
+function scenarioDedupeLines(raw, max = 1600, seen = null) {
+  const lines = [];
+  const local = new Set();
+  for (const line of String(raw || '').split(/\r?\n/)) {
+    const t = line.trim();
+    if (!t) continue;
+    const norm = t.toLowerCase()
+      .replace(/^\s*(?:\[?system\]?\s*:?\s*)?(?:\d+[.)]\s*|[-—•]\s*)/i, '')
+      .replace(/\s+/g, ' ').trim();
+    if (norm.length < 4 || local.has(norm) || (seen && seen.has(norm))) continue;
+    local.add(norm);
+    if (seen) seen.add(norm);
+    lines.push(t);
+  }
+  return lines.join('\n').slice(0, max).trim();
+}
+// Ход «Сценария»: ОДИН новый шаг в настоящем времени, только сцена/обстановка/событие вокруг,
+// без повторов и без реплик/действий за персонажей (кроме речи ведущей по её инструкции).
 async function buildScenarioNarrator(st, { direction = '' } = {}) {
   setLoreContext(st, 'narrator');
   const sc = scenarioState(st);
@@ -4024,27 +4120,49 @@ async function buildScenarioNarrator(st, { direction = '' } = {}) {
   const inactive = scenarioInactiveOf(st, sc);
   const place = sc.place || st.place;
   const passiveCast = passiveCastLineForGeneral(st, [...sc.participants, 'Игрок']);
-  const beats = (sc.beats || []).slice(-8);
-  const hist = promptHistoryLines(sc.messages).slice(-10);
+  const beats = (sc.beats || []).slice(-6);
+  const lead = await getScenarioLeadingCard(sc.leading || st.gmLeading);
+  const seen = new Set();
+  const visible = scenarioDedupeLines(sc.text, 1200, seen);
+  const rules = scenarioDedupeLines(sc.rules, 1200, seen);
+  const leadText = lead ? scenarioDedupeLines([
+    lead.roleInstruction || '',
+    lead.reminderMessage || '',
+    lead.generalWritingInstructions || '',
+  ].join('\n'), 2400, seen) : '';
+  const leadBlock = lead && leadText
+    ? `<ИНСТРУКЦИЯ ВЕДУЩЕГО «${lead.name}» (дословно)>\n${leadText}\n</ИНСТРУКЦИЯ ВЕДУЩЕГО>` : '';
   const instruction = [
-    'Ты — режиссёр сюжета текстовой ролевой игры «Город». Напиши ОДИН новый ход сцены в настоящем времени (1–3 коротких абзаца на русском): что происходит ВОКРУГ прямо сейчас.',
-    'СТРОГО ПИШИ ТОЛЬКО СЦЕНУ: место, обстановку, свет, звуки, предметы, движение дня, события фона или перемену локации. НЕ пиши реплик, диалогов, мыслей, чувств, намерений или действий ни за одного персонажа (ни активного, ни пассивного) и ни за игрока — оставь открытый момент, на который ответит следующий участник.',
-    'НЕ ПОВТОРЯЙСЯ: сверься с <ПРЕДЫДУЩИЕ ХОДЫ СЦЕНЫ> и <ЧТО ПРОИСХОДИТ ВОКРУГ>. Запрещено пересказывать те же действия, фразы, детали и повороты; каждый ход добавляет НОВОЕ конкретное развитие заданного сценария.',
-    'Первое предложение — проверяемый факт обстановки; без воды («что-то происходит», «какая-то суета», «шум», «атмосфера», «жизнь кипит»). Если сценарий требует смены места, добавь отдельную строку «Локация: <название>» и/или «Перемещения: Имя → Локация». Без заголовков, списков, кавычек с репликами и подсказок — только текст сцены.',
-    `<АКТИВНЫЙ ЧАТ (присутствуют, видят и слышат всё)>: ${active.join(', ') || '(никого)'}`,
-    inactive.length ? `<НЕ В АКТИВНОМ ЧАТЕ (не появляются в сцене, ничего не знают и не слышат)>: ${inactive.join(', ')}` : '',
-    `Место сцены: ${place}. Время: день ${st.day || 1}, ${String(st.hour ?? 14)}:00.`,
-    passiveCast ? `ПАССИВНЫЙ ФОН РЯДОМ (${place}):\n${passiveCast}\nИмена фона можно упомянуть исключительно как статичную обстановку (занимаются своими делами), БЕЗ реплик и действий от них и без выдуманных «прохожих», «толпы» и новых имён.` : 'Новых безымянных и именованных персонажей не выдумывай.',
-    `🎬 СЦЕНАРИЙ (единственная основа — развивай только его):\n${sc.text || '(не задан)'}`,
-    scenarioRulesBlock(sc.rules, 900),
-    gamesLoreBrief(st, { idea: direction, maxChars: 360, limit: 1, withGame: Boolean(st.activeGame) || /игр|фетиш|а слабо|кинк|случайн/i.test(sc.text || '') }),
-    'Если блок <ФЕТИШИ И ИГРЫ> задаёт игру или фетиш, отрази его следующий шаг в обстановке сцены — без реплик и действий за персонажей и без пересказа правил.',
-    (sc.outline || []).length ? `<ТЕЗИСНО ЧТО БЫЛО (не повторяй дословно, развивай дальше):\n${sc.outline.slice(-12).map((b, i) => `${i + 1}. ${b}`).join(NL)}\n</ТЕЗИСНО ЧТО БЫЛО>` : '',
-    beats.length ? `<ПРЕДЫДУЩИЕ ХОДЫ СЦЕНЫ (НЕ ПОВТОРЯЙ)>\n${beats.map((b, i) => `${i + 1}. ${b}`).join('\n')}\n</ПРЕДЫДУЩИЕ ХОДЫ СЦЕНЫ>` : '',
-    '\n---\n',
-    'Последние сообщения:', '', '<MESSAGES>', formatMessagesText(hist, 'Сценарий'), '</MESSAGES>',
-    '',
-    `>>> TASK: Напиши ОДИН новый ход сцены (без реплик и действий за персонажей).${direction ? ` Направление от игрока: ${direction}` : ' Развивай сценарий сам — выбери самый напрашивающийся следующий шаг.'}`,
+    `Ты — сценарист и реальная ведущая события текстовой ролевой игры «Город». Ты пишешь ОДИН новый ход сцены в настоящем времени, от первого лица, на русском: 1–3 коротких абзаца. Ты не сухой диспетчер — ты живая распорядительница вечера: держишь листок с именами, зачитываешь пару, формулируешь задание, подаёшь сигнал и ждёшь, пока участники опишут, что именно сделали.
+
+Если сцена — это событие, ты отталкиваешься только от правил события и предыдущих ходов. Не выдумываешь новые правила на ходу, не отменяешь рамки, не расширяешь согласие. Продвигаешь события по факту: объявляешь новый этап, смену локации, новое задание, сигнал. Говоришь прямо и конкретно, но не канцеляритом: «Так, листок у меня в руке. На бумажке имена — Алина и Максим. Ваше задание…» После задания ты не пишешь за них — ты оставляешь паузу и ждёшь детального описания действий.
+
+Первое предложение — проверяемый факт обстановки: место, свет, звуки, предметы, движение. Без воды вроде «что-то происходит», «какая-то суета», «атмосфера». При смене места добавляй отдельной строкой «Локация: <название>» и/или «Перемещения: Имя → Локация».
+
+Ты имеешь право:
+— описывать обстановку и движение события;
+— говорить от первого лица как ведущая: правила, задания, сигналы, вопросы, команды;
+— держать листок с именами, зачитывать пару и давать конкретное задание;
+— объявлять этапы и продвигать события по факту;
+— принимать решение, сработал ли заход, исходя из динамики сцены;
+— ждать, пока участники подробно опишут свои действия, и не засчитывать короткие ответы и автоматические действия.
+
+Ты НЕ имеешь права:
+— писать реплики, диалоги, мысли, чувства, намерения или действия за других персонажей;
+— писать за игрока;
+— повторять уже бывшие действия, фразы, детали и повороты;`,
+    `<АКТИВНЫЙ ЧАТ>: ${active.join(', ') || '(никого)'}`,
+    inactive.length ? `<НЕ В АКТИВНОМ ЧАТЕ (не появляются, ничего не знают)>: ${inactive.join(', ')}` : '',
+    `Место: ${place}. Время: день ${st.day || 1}, ${String(st.hour ?? 14)}:00.`,
+    passiveCast ? `ПАССИВНЫЙ ФОН РЯДОМ (${place}): ${passiveCast}\n(только статичная обстановка, без реплик, действий и выдуманных имён)` : '',
+    visible ? `<СЦЕНАРИЙ (основа)>\n${visible}\n</СЦЕНАРИЙ>` : '',
+    rules ? `<ПРАВИЛА СЦЕНАРИЯ (для ведущего)>\n${rules}\n</ПРАВИЛА СЦЕНАРИЯ>` : '',
+    leadBlock,
+    gamesLoreBrief(st, { idea: direction, maxChars: 300, limit: 1, withGame: Boolean(st.activeGame) || /игр|фетиш|а слабо|кинк|случайн/i.test(sc.text || '') }),
+    (sc.outline || []).length ? `<ТЕЗИСНО ЧТО БЫЛО:\n${sc.outline.slice(-8).map((b, i) => `${i + 1}. ${b}`).join(NL)}\n</ТЕЗИСНО ЧТО БЫЛО>` : '',
+    beats.length ? `<ПРЕДЫДУЩИЕ ХОДЫ (НЕ ПОВТОРЯЙ):\n${beats.map((b, i) => `${i + 1}. ${b}`).join('\n')}\n</ПРЕДЫДУЩИЕ ХОДЫ>` : '',
+    sc.summary ? `<ЧТО ПРОИСХОДИТ ВОКРУГ:\n${sc.summary}\n</ЧТО ПРОИСХОДИТ ВОКРУГ>` : '',
+    `>>> TASK: Один новый ход сцены (без реплик и действий за персонажей).${direction ? ` Направление: ${direction}` : ''}`,
   ].filter(Boolean).join('\n').trim();
   const gen = await generateAi({ instruction, stopSequences: ['\n\n[[', '\n[['], label: '🎬 Сценарий · ход' });
   const text = cleanScenarioText(gen?.text, 'Сценарий');
@@ -4069,7 +4187,7 @@ async function buildSceneSummary(st, mode = 'scenario') {
   const active = isSc ? scenarioActiveOf(st, sc) : generalActiveNames(st);
   const inactive = isSc ? scenarioInactiveOf(st, sc) : st.generalParticipants.filter(n => !active.some(a => a.toLowerCase() === n.toLowerCase()));
   const source = isSc
-    ? [...(sc.beats || []).slice(-4), ...(sc.messages || []).slice(-6)]
+    ? [...(sc.beats || []).slice(-6), ...(sc.outline || []).slice(-6), ...(sc.summary ? [sc.summary] : [])]
     : [...(st.generalEventLog || []).slice(-4), ...(st.generalMessages || []).slice(-6)];
   const prev = isSc ? sc.summary : st.generalSceneSummary;
   const instruction = [
@@ -4140,7 +4258,7 @@ async function buildScenarioReplies(st, userText, job) {
     const card = await scenarioCardFor(name, st);
     // В память персонажа сцены не попадают: полный текст сценария, ходы рассказчика и чужие реплики.
     // Остаются только слова игрока, собственные реплики и краткая текущая ситуация (в extraNote).
-    const msgs = promptHistoryLines(sc.messages.filter(l => {
+    const msgs = promptHistoryLines((sc.dialogue || []).filter(l => {
       if (/^Сценарий:/i.test(l)) return false;
       const colon = l.indexOf(': ');
       const who = colon >= 0 ? l.slice(0, colon) : '';
@@ -5037,6 +5155,11 @@ async function testScenarioMessage(text, cmd, arg, chatId) {
       sinceSummary: sc.sinceSummary || 0, speaker: scenarioSpeaker(sc),
     },
   }, { isTest: true, tag: 'Локальный тест' });
+  if (cmd === '/gm' || cmd === '/ведущий') {
+    const res = await applyLeadingSelection(st, arg);
+    status(res.text);
+    return;
+  }
   if (cmd === '/scenreset' || cmd === '/new' || cmd === '/newchat' || cmd === '/reset') {
     clearScenarioMemory(st);
     cfg.feed = cfg.feed.filter(e => String(e.chatId || cfg.lastChatId) !== chatId);
@@ -5191,6 +5314,13 @@ async function testMessage(text) {
     const q = String(arg || '').trim();
     if (window.__bridgeUI?.openCatalog) window.__bridgeUI.openCatalog(q);
     addFeed({ kind: 'sys', tag: 'Каталог', text: q ? `🌐 Открыт каталог персонажей с запросом «${q}».` : '🌐 Открыт каталог персонажей (GitHub / Chub / Perchance).' });
+    return;
+  }
+  if (cmd === '/gm' || cmd === '/ведущий') {
+    const st = getWorld(chatId);
+    const res = await applyLeadingSelection(st, arg);
+    save();
+    addFeed({ kind: '', tag: '🎭 Ведущий', text: res.text, chatId });
     return;
   }
   if (mode === 'scenario') return testScenarioMessage(text, cmd, arg, chatId);
@@ -5613,7 +5743,7 @@ window.__bridgeUI = {
   scenarioCandidateChars, scenarioButtonState, scenarioActiveOf, buildSceneSummary, buildScenarioNarrator,
   gamesLoreLoaded: () => gamesLore, gamesLoreBrief, gamesLoreSelection, gamesListText,
   getLocalWorld: () => getWorld('local:general'),
-  importCatalogCard,
+  getCharacter, loadExactCard, getScenarioLeadingCard, importCatalogCard,
   addFeed: (text) => addFeed({ kind: 'sys', tag: 'Каталог', text }),
 };
 
@@ -5662,6 +5792,9 @@ async function init() {
   if ($('scenNextBtn')) $('scenNextBtn').onclick = () => scenarioCmd('/scennext');
   if ($('scenStatusBtn')) $('scenStatusBtn').onclick = () => scenarioCmd('/scenstatus');
   if ($('scenSummaryBtn')) $('scenSummaryBtn').onclick = () => scenarioCmd('/scensummary');
+  if ($('gmRoleplayerBtn')) $('gmRoleplayerBtn').onclick = () => scenarioCmd('/gm Roleplayer');
+  if ($('gmVedushchiyBtn')) $('gmVedushchiyBtn').onclick = () => scenarioCmd('/gm Ведущий');
+  if ($('gmClearBtn')) $('gmClearBtn').onclick = () => scenarioCmd('/gm clear');
   $('newDialogBtn').onclick = () => testMessage('/new');
   $('refreshCharBtn').onclick = () => testMessage('/refreshchar');
   $('loreBtn').onclick = () => testMessage('/lore');
