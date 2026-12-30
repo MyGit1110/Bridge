@@ -4094,8 +4094,9 @@ async function buildBlindScenarioReply(st, name = '') {
   const reply = String(gen?.text || '').replace(new RegExp('^\\[\\[' + escapeRe(card.name) + '[^\\]]*\\]\\]:\\s*', 'i'), '').replace(/\n\[\[[\s\S]*$/, '').trim();
   return { text: reply || `${card.name} молча смотрит в окно.`, card, info: gen?.info || null };
 }
-// Убираем повторы и «воду» из сценария/правил/инструкции ведущего перед отправкой модели.
-function scenarioDedupeLines(raw, max = 1600, seen = null) {
+// Убираем повторяющиеся строки внутри одного блока, не вырезая текст других блоков
+// (иначе дословная инструкция ведущего или правила могут потерять строки, совпавшие со сценарием).
+function scenarioDedupeLines(raw, max = 1600) {
   const lines = [];
   const local = new Set();
   for (const line of String(raw || '').split(/\r?\n/)) {
@@ -4104,9 +4105,8 @@ function scenarioDedupeLines(raw, max = 1600, seen = null) {
     const norm = t.toLowerCase()
       .replace(/^\s*(?:\[?system\]?\s*:?\s*)?(?:\d+[.)]\s*|[-—•]\s*)/i, '')
       .replace(/\s+/g, ' ').trim();
-    if (norm.length < 4 || local.has(norm) || (seen && seen.has(norm))) continue;
+    if (norm.length < 2 || local.has(norm)) continue;
     local.add(norm);
-    if (seen) seen.add(norm);
     lines.push(t);
   }
   return lines.join('\n').slice(0, max).trim();
@@ -4121,15 +4121,15 @@ async function buildScenarioNarrator(st, { direction = '' } = {}) {
   const place = sc.place || st.place;
   const passiveCast = passiveCastLineForGeneral(st, [...sc.participants, 'Игрок']);
   const beats = (sc.beats || []).slice(-6);
+  const hist = promptHistoryLines(sc.messages).slice(-10);
   const lead = await getScenarioLeadingCard(sc.leading || st.gmLeading);
-  const seen = new Set();
-  const visible = scenarioDedupeLines(sc.text, 1200, seen);
-  const rules = scenarioDedupeLines(sc.rules, 1200, seen);
+  const visible = scenarioDedupeLines(sc.text, 1200);
+  const rules = scenarioDedupeLines(sc.rules, 1200);
   const leadText = lead ? scenarioDedupeLines([
     lead.roleInstruction || '',
     lead.reminderMessage || '',
     lead.generalWritingInstructions || '',
-  ].join('\n'), 2400, seen) : '';
+  ].join('\n'), 2400) : '';
   const leadBlock = lead && leadText
     ? `<ИНСТРУКЦИЯ ВЕДУЩЕГО «${lead.name}» (дословно)>\n${leadText}\n</ИНСТРУКЦИЯ ВЕДУЩЕГО>` : '';
   const instruction = [
@@ -4162,6 +4162,7 @@ async function buildScenarioNarrator(st, { direction = '' } = {}) {
     (sc.outline || []).length ? `<ТЕЗИСНО ЧТО БЫЛО:\n${sc.outline.slice(-8).map((b, i) => `${i + 1}. ${b}`).join(NL)}\n</ТЕЗИСНО ЧТО БЫЛО>` : '',
     beats.length ? `<ПРЕДЫДУЩИЕ ХОДЫ (НЕ ПОВТОРЯЙ):\n${beats.map((b, i) => `${i + 1}. ${b}`).join('\n')}\n</ПРЕДЫДУЩИЕ ХОДЫ>` : '',
     sc.summary ? `<ЧТО ПРОИСХОДИТ ВОКРУГ:\n${sc.summary}\n</ЧТО ПРОИСХОДИТ ВОКРУГ>` : '',
+    hist.length ? `<ПОСЛЕДНИЕ СООБЩЕНИЯ (только контекст, не повторяй реплики и не пиши за персонажей):\n${formatMessagesText(hist, 'Сценарий')}\n</ПОСЛЕДНИЕ СООБЩЕНИЯ>` : '',
     `>>> TASK: Один новый ход сцены (без реплик и действий за персонажей).${direction ? ` Направление: ${direction}` : ''}`,
   ].filter(Boolean).join('\n').trim();
   const gen = await generateAi({ instruction, stopSequences: ['\n\n[[', '\n[['], label: '🎬 Сценарий · ход' });
@@ -4187,7 +4188,7 @@ async function buildSceneSummary(st, mode = 'scenario') {
   const active = isSc ? scenarioActiveOf(st, sc) : generalActiveNames(st);
   const inactive = isSc ? scenarioInactiveOf(st, sc) : st.generalParticipants.filter(n => !active.some(a => a.toLowerCase() === n.toLowerCase()));
   const source = isSc
-    ? [...(sc.beats || []).slice(-6), ...(sc.outline || []).slice(-6), ...(sc.summary ? [sc.summary] : [])]
+    ? [...(sc.beats || []).slice(-6), ...(sc.outline || []).slice(-6), ...(sc.messages || []).slice(-6), ...(sc.summary ? [sc.summary] : [])]
     : [...(st.generalEventLog || []).slice(-4), ...(st.generalMessages || []).slice(-6)];
   const prev = isSc ? sc.summary : st.generalSceneSummary;
   const instruction = [
