@@ -147,7 +147,7 @@ const GENERAL_CMDS = new Set([
   '/stats', '/таблица', '/статы', '/хар',
   '/move', '/переместить', '/локация', '/gochar',
   '/locs', '/локации', '/ктогде', '/wherechar',
-  '/gensay', '/genreply', '/ответитьза', '/заперса', '/отимени',
+  '/gensay', '/genreply', '/ответитьза', '/заперса', '/отимени', '/as', '/sayas', '/отперса', '/отлица', '/scenas', '/scenasay',
   '/edit', '/charcard', '/редактировать', '/карточка',
   '/param', '/params', '/параметры', '/стат', '/statsedit',
   '/charmem', '/memchar', '/памятьперса', '/память',
@@ -158,6 +158,22 @@ const GENERAL_CMDS = new Set([
   '/addchar', '/добавитьперса', '/importchar', '/персссылка',
   '/games', '/игры', '/game', '/фетиши', '/fetish',
 ]);
+const AS_CHAR_CMDS = new Set(['/as', '/sayas', '/отперса', '/отлица', '/scenas', '/scenasay']);
+// Достаём имя из начала аргумента (/as Кира текст, /scennext Кира, направление).
+function takeNameFromArg(arg, names) {
+  const raw = String(arg || '').trim();
+  const sorted = (names || []).slice().sort((a, b) => b.length - a.length);
+  for (const n of sorted) {
+    const m = raw.match(new RegExp('^' + escapeRe(n) + '(?=$|[\\s,.:!?—–-])', 'iu'));
+    if (m) {
+      const real = names.find(x => x.toLowerCase() === n.toLowerCase());
+      return { name: real, rest: raw.slice(m[0].length).replace(/^[\s,.:—–-]+/, '').trim() };
+    }
+  }
+  const first = raw.split(/[\s,.:!?]/)[0];
+  const real = first && names.find(x => x.toLowerCase() === first.toLowerCase());
+  return real ? { name: real, rest: raw.slice(first.length).replace(/^[\s,.:—–-]+/, '').trim() } : { name: '', rest: raw };
+}
 function generalNormalize(st) {
   if (!Array.isArray(st.generalParticipants) || !st.generalParticipants.length) st.generalParticipants = ['Кира', 'София'];
   const uniq = [];
@@ -4248,7 +4264,9 @@ async function buildScenarioReplies(st, userText, job) {
   const names = active;
   const needTag = PHOTO_MENTION_RE.test(String(userText || '')) || job?.kind === 'image';
   const mention = names.find(n => new RegExp('(?:^|[\\s@])' + escapeRe(n) + '(?![\\p{L}\\d_])', 'iu').test(String(userText || '')));
-  const start = mention ? names.indexOf(mention) : Math.abs(sc.activeIdx || 0) % names.length;
+  const forced = job?.forceSpeaker || job?.scenario?.forceSpeaker;
+  const forcedName = forced && names.find(n => n.toLowerCase() === String(forced).toLowerCase());
+  const start = forcedName ? names.indexOf(forcedName) : mention ? names.indexOf(mention) : Math.abs(sc.activeIdx || 0) % names.length;
   const order = isMulti ? names.map((_, i) => names[(start + i) % names.length]) : [names[start]];
   if (shownUser) pushScenario(sc, 'Игрок', shownUser);
 
@@ -4906,7 +4924,7 @@ async function processJob(job, { isTest = false, tag = 'Telegram' } = {}) {
           const cr = cleanMemoryText(blindReact.text);
           if (cr) pushGeneralLine(st, `${blindReact.card.name}: ${cr}`);
         }
-      } else if (['/gensay', '/genreply', '/ответитьза', '/заперса', '/отимени'].includes(cmd)) {
+      } else if (['/gensay', '/genreply', '/ответитьза',  ].includes(cmd)) {
         const rest = String(arg || '').trim();
         const sorted = st.generalParticipants.slice().sort((a, b) => b.length - a.length);
         let who = sorted.find(n => new RegExp('^' + escapeRe(n) + '(?=$|[\\s,.:!?])', 'iu').test(rest)) || '';
@@ -5147,7 +5165,7 @@ async function testScenarioMessage(text, cmd, arg, chatId) {
     sc.userSetup = setScenarioUserNotes(st, sc.text, sc.rules);
     sc.stage = 'participants';
   };
-  const job = (kind, msg = text.trim()) => processJob({
+  const job = (kind, msg = text.trim(), extra = {}) => processJob({
     chatId, text: msg, mode: 'scenario', character: '', kind,
     scenario: {
       text: sc.text, rules: sc.rules || '', participants: sc.participants, active: scenarioActiveOf(st, sc),
@@ -5155,6 +5173,7 @@ async function testScenarioMessage(text, cmd, arg, chatId) {
       place: sc.place || st.place, summary: sc.summary || '', beats: (sc.beats || []).slice(-12),
       sinceSummary: sc.sinceSummary || 0, speaker: scenarioSpeaker(sc),
     },
+    ...extra,
   }, { isTest: true, tag: 'Локальный тест' });
   if (cmd === '/gm' || cmd === '/ведущий') {
     const res = await applyLeadingSelection(st, arg);
@@ -5227,6 +5246,39 @@ async function testScenarioMessage(text, cmd, arg, chatId) {
     status(`👥 Список персонажей, стр. ${(sc.page || 0) + 1}/${total}. Выберите кнопкой или напишите /scenadd <любое имя>.`);
     return;
   }
+  if (AS_CHAR_CMDS.has(cmd)) {
+    if (sc.stage !== 'running' || !sc.participants.length) { status('🎬 Сначала задайте сценарий и участников (/scenario).'); return; }
+    const { name: known, rest } = takeNameFromArg(arg, sc.participants);
+    const body = rest;
+    if (!known || !body) {
+      status(`Укажите: /as ${sc.participants[0] || 'Кира'} <реплика от её имени>\nУчастники: ${sc.participants.join(', ') || 'не выбраны'}`);
+      return;
+    }
+    pushScenario(sc, known, body);
+    const a = scenarioActiveOf(st, sc);
+    const idx = a.findIndex(n => n.toLowerCase() === known.toLowerCase());
+    if (idx >= 0) sc.activeIdx = (idx + 1) % a.length;
+    status(`🎭 От имени «${known}» записано:\n${known}: ${body}\n\nСледующий ответ: ${scenarioSpeaker(sc) || '—'}`);
+    return;
+  }
+  if (['/scenwho', '/scenspeaker', '/scenturn', '/следующийперс', '/scennextwho'].includes(cmd)) {
+    if (sc.stage !== 'running' || !sc.participants.length) { status('🎬 Сначала задайте сценарий и участников (/scenario).'); return; }
+    const active = scenarioActiveOf(st, sc);
+    const { name } = takeNameFromArg(arg, active);
+    const real = name || (arg.trim() && active.find(p => p.toLowerCase() === arg.trim().toLowerCase()));
+    if (!real) {
+      status(`Укажите активного участника: /scenwho ${active[0] || 'Кира'}\nАктивный чат: ${active.join(', ') || 'никого'}\nСледующий ответ: ${scenarioSpeaker(sc, active) || '—'}`);
+      return;
+    }
+    let a = active;
+    if (!a.some(n => n.toLowerCase() === real.toLowerCase())) {
+      a = [...a, real];
+      sc.active = a;
+    }
+    sc.activeIdx = a.findIndex(n => n.toLowerCase() === real.toLowerCase());
+    status(`🎯 Следующим в сценарии ответит: ${real}\nАктивный чат: 🗣 ${a.join(', ')}\nКнопка «⏭ Далее» / /scennext теперь даст ход ${real}.`);
+    return;
+  }
   if (cmd === '/scenadd' || (!cmd && sc.stage === 'participants')) {
     const raw = cmd === '/scenadd' ? arg : text;
     const known = scenarioCandidateChars(st);
@@ -5296,11 +5348,27 @@ async function testScenarioMessage(text, cmd, arg, chatId) {
     status('🎬 Сначала задайте сценарий и участников (/scenario).');
     return;
   }
-  if (['/scennext', '/далее', '/next', '/следующий', '/шаг'].includes(cmd)) { await job('scennext'); return; }
+  if (['/scennext', '/далее', '/next', '/следующий', '/шаг'].includes(cmd)) {
+    const active = scenarioActiveOf(st, sc);
+    const { name, rest } = takeNameFromArg(arg, active);
+    if (name) {
+      sc.activeIdx = active.findIndex(n => n.toLowerCase() === name.toLowerCase());
+      await job('scennext', `/scennext ${rest}`.trim(), { forceSpeaker: name });
+    } else await job('scennext');
+    return;
+  }
   if (['/scensummary', '/scensum', '/сводка'].includes(cmd)) { await job('scensummary'); return; }
   if (cmd === '/scenrun') { await job('scenrun', '/scenrun'); return; }
   if (cmd === '/scenmulti') { await job('scenmulti', '/scenmulti'); return; }
-  if (cmd === '/scenreply') { await job('scenreply', '(ответ от имени текущего персонажа)'); return; }
+  if (cmd === '/scenreply') {
+    const active = scenarioActiveOf(st, sc);
+    const { name } = takeNameFromArg(arg, active);
+    if (name) {
+      sc.activeIdx = active.findIndex(n => n.toLowerCase() === name.toLowerCase());
+      await job('scenreply', `(ответ от имени ${name})`, { forceSpeaker: name });
+    } else await job('scenreply', '(ответ от имени текущего персонажа)');
+    return;
+  }
   await job('scenreply');
 }
 
@@ -5325,6 +5393,25 @@ async function testMessage(text) {
     return;
   }
   if (mode === 'scenario') return testScenarioMessage(text, cmd, arg, chatId);
+  if (AS_CHAR_CMDS.has(cmd)) {
+    const st = getWorld(chatId);
+    generalNormalize(st);
+    const { name, rest } = takeNameFromArg(arg, st.generalParticipants);
+    const body = name ? rest : '';
+    if (!name || !body) {
+      addFeed({ kind: 'sys', tag: '🎭 От имени', text: `Укажите: /as ${st.generalParticipants[0] || 'Кира'} <реплика от её имени>`, chatId });
+      return;
+    }
+    pushGeneralLine(st, `${name}: ${cleanMemoryText(body)}`);
+    const a = st.generalActive.length ? st.generalActive : st.generalParticipants.slice(0, 1);
+    if (!a.some(n => n.toLowerCase() === name.toLowerCase())) a.push(name);
+    st.generalActive = a;
+    st.generalSpeakerIdx = (a.findIndex(n => n.toLowerCase() === name.toLowerCase()) + 1) % a.length;
+    save();
+    addFeed({ kind: '', tag: `🎭 От имени · ${name}`, text: `${name}: ${cleanMemoryText(body)}`, chatId });
+    renderState();
+    return;
+  }
   const GENERAL_AI_CMDS = /^\/(genstep|gensim|genevent|gennext|событие|продвинуть|симуляция|genblindreply|create|gencreate|создать|персонаж|gensay|genreply|ответитьза|заперса|отимени|edit|charcard|редактировать|карточка|charmem|memchar|памятьперса|память|summarize|summarychar|саммари|суммари|вью|alias|псевдоним|nick|nickname|aliases|lib|библиотека|peoplelib|персы|libadd|добавитьизбиблиотеки|libcreate|addchar|добавитьперса|importchar|персссылка|games|игры|game|фетиши|fetish)\b/i;
   if (GENERAL_CMDS.has(cmd) && !GENERAL_AI_CMDS.test(text.trim())
     && !(['/genscenario', '/genscen', '/общийсценарий', '/задача'].includes(cmd) && /^auto\b/i.test(arg.trim()))) {
